@@ -18,6 +18,7 @@ class EditPanelView(context: Context, private val host: Host) : LinearLayout(con
         fun backspace()
         fun selectAll()
         fun copy()
+        fun cut()
         fun paste()
         fun hasSelection(): Boolean
         fun hasClip(): Boolean
@@ -27,6 +28,8 @@ class EditPanelView(context: Context, private val host: Host) : LinearLayout(con
     private var selecting = false
     private lateinit var btnSelect: TextView
     private lateinit var btnCopy: TextView
+    private lateinit var btnCut: TextView
+    private lateinit var btnSelectAll: TextView
     private lateinit var btnPaste: TextView
 
     init {
@@ -68,9 +71,12 @@ class EditPanelView(context: Context, private val host: Host) : LinearLayout(con
             LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
 
         val right = LinearLayout(context).apply { orientation = VERTICAL }
-        right.addView(cell("Pilih semua", false) { host.selectAll() }, vlp())
+        btnSelectAll = cell("Pilih semua", false) { host.selectAll() }
+        right.addView(btnSelectAll, vlp())
         btnCopy = cell("Salin", false) { host.copy() }
         right.addView(btnCopy, vlp())
+        btnCut = cell("Potong", false) { host.cut() }
+        right.addView(btnCut, vlp())
         btnPaste = cell("Tempel", false) { host.paste() }
         right.addView(btnPaste, vlp())
         top.addView(right, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
@@ -108,7 +114,7 @@ class EditPanelView(context: Context, private val host: Host) : LinearLayout(con
                     action(); postRefresh()
                 })
             } else {
-                setOnClickListener { action(); postRefresh() }
+                setOnClickListener { if (isEnabled) { action(); postRefresh() } }
             }
         }
     }
@@ -122,7 +128,9 @@ class EditPanelView(context: Context, private val host: Host) : LinearLayout(con
         val t = host.theme
         btnSelect.background = roundedBg(if (selecting) t.accent else t.key, context.dpi(10f).toFloat())
         btnSelect.setTextColor(if (selecting) Themes.onColor(t.accent) else t.text)
-        setEnabledLook(btnCopy, host.hasSelection())
+        val sel = host.hasSelection()
+        setEnabledLook(btnCopy, sel)
+        setEnabledLook(btnCut, sel)
         setEnabledLook(btnPaste, host.hasClip())
     }
 
