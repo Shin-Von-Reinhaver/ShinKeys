@@ -28,6 +28,7 @@ import com.shinvonreinhaver.keyboard.layout.KeyType
 import com.shinvonreinhaver.keyboard.layout.Layer
 import com.shinvonreinhaver.keyboard.layout.Layouts
 import com.shinvonreinhaver.keyboard.settings.SettingsActivity
+import com.shinvonreinhaver.keyboard.suggest.AutoCorrector
 import com.shinvonreinhaver.keyboard.suggest.EmailSuggester
 import com.shinvonreinhaver.keyboard.suggest.Suggestion
 import com.shinvonreinhaver.keyboard.suggest.WordSuggester
@@ -38,10 +39,11 @@ import com.shinvonreinhaver.keyboard.view.ClipboardPanelView
 import com.shinvonreinhaver.keyboard.view.EditPanelView
 import com.shinvonreinhaver.keyboard.view.EmojiPanelView
 import com.shinvonreinhaver.keyboard.view.KeyboardView
+import com.shinvonreinhaver.keyboard.view.TranslatePanelView
 import com.shinvonreinhaver.keyboard.view.dpi
 
 class KeyboardService : InputMethodService(), KeyboardView.Listener,
-    EditPanelView.Host, EmojiPanelView.Host, ClipboardPanelView.Host {
+    EditPanelView.Host, EmojiPanelView.Host, ClipboardPanelView.Host, TranslatePanelView.Host {
 
     private lateinit var prefs: Prefs
     private lateinit var emails: EmailStore
@@ -49,6 +51,11 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     private lateinit var clips: ClipboardStore
     private val emailSuggester = EmailSuggester()
     private val wordSuggesters = HashMap<String, WordSuggester>()
+    private val correctors = HashMap<String, AutoCorrector>()
+
+    /** Koreksi terakhir, untuk dibatalkan dengan satu kali hapus. */
+    private class Undo(val original: String, val corrected: String, val trailing: String)
+    private var lastCorrection: Undo? = null
 
     private var root: LinearLayout? = null
     private var toolbar: LinearLayout? = null
@@ -229,10 +236,11 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         btn("\u2194\uFE0F") { prefs.splitMode = !prefs.splitMode; applyAll() }
         btn("\uD83D\uDCCB") { showPanel(ClipboardPanelView(this, this, clips)) }
         btn("\uD83D\uDCDD") { showPanel(EditPanelView(this, this)) }
+        btn("\uD83C\uDF10") { showPanel(TranslatePanelView(this, this, prefs)) }
         btn("\u21A9\uFE0F") { sendCtrl(KeyEvent.KEYCODE_Z, false) }
         btn("\u21AA\uFE0F") { sendCtrl(KeyEvent.KEYCODE_Z, true) }
-        btn("\uD83D\uDCC4") { currentInputConnection?.performContextMenuAction(android.R.id.copy) }
-        btn("\u2702\uFE0F") { currentInputConnection?.performContextMenuAction(android.R.id.cut) }
+        btn("\uD83D\uDCC4") { copy() }
+        btn("\u2702\uFE0F") { cut() }
         btn("\uD83D\uDCE5") { paste() }
         btn("\u2699\uFE0F") {
             startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -279,11 +287,15 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
 
     override fun onKey(key: Key, viaHint: Boolean) {
         val ic = currentInputConnection ?: return
+        if (key.type != KeyType.BACKSPACE) lastCorrection = null
         when (key.type) {
             KeyType.CHAR -> {
                 val text = if (viaHint) (key.hint ?: return)
                 else if (layer == Layer.LETTERS && shift > 0) key.label.uppercase() else key.label
-                if (!isLetterOrDigitStart(text)) learnLastToken(ic)
+                if (text.length == 1 && text[0] in ".,!?;:") {
+                    tryAutoCorrect(ic, text)
+                    if (text[0] != '.') learnLastToken(ic)
+                } else if (!isLetterOrDigitStart(text)) learnLastToken(ic)
                 typeText(ic, text)
             }
             KeyType.SPACE -> space(ic)
@@ -330,6 +342,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     }
 
     private fun space(ic: InputConnection) {
+        tryAutoCorrect(ic, " ")
         learnLastToken(ic)
         if (prefs.doubleSpace && !sensitive && fieldKind == FieldKind.NORMAL) {
             val b = ic.getTextBeforeCursor(2, 0)?.toString()
@@ -343,6 +356,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     }
 
     private fun backspace(ic: InputConnection) {
+        if (undoCorrection(ic)) return
         val sel = ic.getSelectedText(0)
         if (!sel.isNullOrEmpty()) {
             ic.commitText("", 1)
@@ -354,6 +368,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     }
 
     private fun enter(ic: InputConnection) {
+        tryAutoCorrect(ic, "\n")
         learnLastToken(ic)
         val info = currentInputEditorInfo
         val action = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
@@ -381,6 +396,51 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
             shift = newShift
             keyboardView?.setShiftState(shift)
         }
+    }
+
+    // ---------- koreksi otomatis ----------
+
+    private fun corrector(): AutoCorrector = correctors.getOrPut(prefs.lang) {
+        val list = try {
+            assets.open("words_${prefs.lang}.txt").bufferedReader().readLines().map { it.trim() }.filter { it.isNotEmpty() }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        AutoCorrector(list)
+    }
+
+    /** Dipanggil sebelum spasi/tanda baca/enter diketik. Mengganti kata terakhir hanya bila yakin. */
+    private fun tryAutoCorrect(ic: InputConnection, trailing: String) {
+        lastCorrection = null
+        if (!prefs.autoCorrect || sensitive || fieldKind != FieldKind.NORMAL) return
+        if (!ic.getSelectedText(0).isNullOrEmpty()) return
+        val before = ic.getTextBeforeCursor(40, 0)?.toString() ?: return
+        val token = tokenRegex.find(before)?.value ?: return
+        val word = wordRegex.find(before)?.value ?: return
+        // hanya jika kata berdiri sendiri (bukan bagian email, URL, atau angka)
+        if (token != word) return
+        val fixed = corrector().correct(word, words.get(prefs.lang)) ?: return
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(word.length, 0)
+        ic.commitText(fixed, 1)
+        ic.endBatchEdit()
+        lastCorrection = Undo(word, fixed, trailing)
+    }
+
+    /** Satu kali hapus tepat setelah koreksi mengembalikan kata asli dan mencegah koreksi ulang. */
+    private fun undoCorrection(ic: InputConnection): Boolean {
+        val u = lastCorrection ?: return false
+        lastCorrection = null
+        val expected = u.corrected + u.trailing
+        val before = ic.getTextBeforeCursor(expected.length, 0)?.toString()
+        if (before != expected) return false
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(expected.length, 0)
+        ic.commitText(u.original + u.trailing, 1)
+        ic.endBatchEdit()
+        if (prefs.learnWords) words.learn(prefs.lang, u.original.lowercase())
+        updateSuggestions()
+        return true
     }
 
     // ---------- saran ----------
@@ -494,11 +554,32 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     }
 
     override fun copy() {
-        currentInputConnection?.performContextMenuAction(android.R.id.copy)
+        val ic = currentInputConnection ?: return
+        if (!hasSelection()) return
+        ic.performContextMenuAction(android.R.id.copy)
+        toast("Disalin")
+    }
+
+    override fun cut() {
+        val ic = currentInputConnection ?: return
+        if (!hasSelection()) return
+        ic.performContextMenuAction(android.R.id.cut)
+        toast("Dipotong")
     }
 
     override fun paste() {
-        currentInputConnection?.performContextMenuAction(android.R.id.paste)
+        val ic = currentInputConnection ?: return
+        if (!hasClip()) {
+            toast("Clipboard kosong")
+            return
+        }
+        ic.performContextMenuAction(android.R.id.paste)
+        toast("Ditempel")
+        updateSuggestions()
+    }
+
+    private fun toast(msg: String) {
+        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
     }
 
     override fun hasSelection(): Boolean =
@@ -518,6 +599,23 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     }
 
     override fun recentEmoji(): List<String> = recent.toList()
+
+    override fun translationSource(): Pair<String, Boolean> {
+        val ic = currentInputConnection ?: return "" to false
+        val sel = ic.getSelectedText(0)?.toString()
+        if (!sel.isNullOrEmpty()) return sel to false
+        val before = ic.getTextBeforeCursor(2000, 0)?.toString() ?: ""
+        val after = ic.getTextAfterCursor(2000, 0)?.toString() ?: ""
+        return (before + after) to true
+    }
+
+    override fun commitTranslation(text: String, replaceAll: Boolean) {
+        val ic = currentInputConnection ?: return
+        ic.beginBatchEdit()
+        if (replaceAll) ic.performContextMenuAction(android.R.id.selectAll)
+        ic.commitText(text, 1)
+        ic.endBatchEdit()
+    }
 
     override fun commitClip(text: String) {
         currentInputConnection?.commitText(text, 1)

@@ -11,8 +11,8 @@ android {
         applicationId = "com.shinvonreinhaver.keyboard"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     buildTypes {
@@ -31,5 +31,6 @@ android {
 }
 
 dependencies {
+    implementation("com.google.mlkit:translate:17.0.3")
     testImplementation("junit:junit:4.13.2")
 }
