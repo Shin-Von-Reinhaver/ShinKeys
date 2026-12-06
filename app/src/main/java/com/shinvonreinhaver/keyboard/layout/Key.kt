@@ -1,0 +1,23 @@
+package com.shinvonreinhaver.keyboard.layout
+
+enum class KeyType { CHAR, SHIFT, BACKSPACE, ENTER, SPACE, SYMBOLS, SYMBOLS2, LETTERS, GLOBE }
+
+/**
+ * Satu tombol.
+ * [hint]   simbol kecil di pojok kanan atas; ditahan = langsung mengetik simbol itu.
+ * [mirror] khusus mode split: tombol terakhir belah kiri juga muncul sebagai tombol pertama belah kanan
+ *          (contoh: huruf g dan v muncul di kedua sisi).
+ */
+data class Key(
+    val label: String,
+    val type: KeyType = KeyType.CHAR,
+    val hint: String? = null,
+    val weight: Float = 1f,
+    val mirror: Boolean = false,
+    val special: Boolean = false
+)
+
+/** [indent] hanya dipakai mode normal; [splitAfter] = jumlah tombol di belah kiri (mode split). */
+data class Row(val keys: List<Key>, val indent: Float = 0f, val splitAfter: Int = keys.size / 2)
+
+class Layout(val rows: List<Row>)
