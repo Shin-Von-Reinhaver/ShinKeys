@@ -45,10 +45,13 @@ class Prefs(context: Context) {
     var doubleSpace by boolPref("double_space", true)
     var clipboardOn by boolPref("clipboard_on", true)
     var lang by strPref("lang", "id")
+    var trSource by strPref("tr_source", "id")
+    var trTarget by strPref("tr_target", "en")
 
     // saran
     var wordSuggest by boolPref("word_suggest", true)
     var learnWords by boolPref("learn_words", true)
+    var autoCorrect by boolPref("auto_correct", true)
     var emailSuggest by boolPref("email_suggest", true)
     var emailLearn by boolPref("email_learn", true)
     var emailEverywhere by boolPref("email_everywhere", false)
