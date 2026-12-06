@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Keyboard-By ShinVonReinhaver</string>
-    <string name="ime_name">Keyboard ShinVon</string>
+    <string name="app_name">ShinKey</string>
+    <string name="ime_name">ShinKey</string>
 </resources>

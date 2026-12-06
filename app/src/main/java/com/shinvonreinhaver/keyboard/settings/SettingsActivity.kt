@@ -132,7 +132,7 @@ class SettingsActivity : Activity() {
 
     private fun build() {
         root.addView(TextView(this).apply {
-            text = "Keyboard-By ShinVonReinhaver"
+            text = "ShinKey"
             textSize = 22f
             setTypeface(typeface, Typeface.BOLD)
         })
@@ -203,6 +203,8 @@ class SettingsActivity : Activity() {
         section("Saran kata")
         switchRow("Tampilkan saran kata", { prefs.wordSuggest }, { prefs.wordSuggest = it })
         switchRow("Pelajari kata yang kamu ketik", { prefs.learnWords }, { prefs.learnWords = it })
+        switchRow("Koreksi otomatis (hati-hati, bisa dibatalkan dengan hapus)", { prefs.autoCorrect }, { prefs.autoCorrect = it })
+        text("Koreksi otomatis hanya memperbaiki salah ketik kecil pada kata yang ada di kamus bawaan. Kata yang tidak dikenal dibiarkan apa adanya.", 13f)
         button("Hapus kata yang dipelajari") { words.clearAll(); Toast.makeText(this, "Dihapus", Toast.LENGTH_SHORT).show() }
 
         section("Saran akun email (seperti Gmail)")
@@ -223,7 +225,7 @@ class SettingsActivity : Activity() {
         renderEmails()
 
         section("Tentang")
-        text("Versi 0.1.0 (tahap 1). Fitur berikutnya: kamus lengkap, terjemahan, swipe typing, input suara, dan lainnya.", 13f)
+        text("Versi 0.2.0. Fitur berikutnya: kamus lengkap, swipe typing, input suara, dan lainnya.", 13f)
     }
 
     private fun colorField(label: String, value: String): EditText {
