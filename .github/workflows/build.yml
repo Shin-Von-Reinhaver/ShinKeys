@@ -22,10 +22,23 @@ jobs:
           gradle-version: '8.9'
 
       - name: Unit test
-        run: gradle --no-daemon testDebugUnitTest
+        shell: bash
+        run: gradle --no-daemon testDebugUnitTest 2>&1 | tee build-test.log
 
       - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+        shell: bash
+        run: gradle --no-daemon assembleDebug 2>&1 | tee build-apk.log
+
+      - name: Ringkas error (hanya jika gagal)
+        if: failure()
+        shell: bash
+        run: |
+          for f in build-test.log build-apk.log; do
+            [ -f "$f" ] || continue
+            msg=$(grep -E "^e: |error:|FAILED|What went wrong|Unresolved reference|Could not (resolve|find)|AssertionError|expected:" -A2 "$f" | head -c 3500 | sed ':a;N;$!ba;s/\n/%0A/g')
+            [ -n "$msg" ] && echo "::error title=$f::$msg"
+          done
+          exit 0
 
       - uses: actions/upload-artifact@v4
         with:
