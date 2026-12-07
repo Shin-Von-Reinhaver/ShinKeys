@@ -29,6 +29,14 @@ Buka aplikasi > "Aktifkan keyboard" > "Pilih keyboard".
 ## Berikutnya
 Kamus yang lebih kaya (mis. KBBI berlisensi terbuka bila ada), swipe dengan model yang dilatih dari gesture nyata, input suara offline, ikon vektor, mode melayang/satu tangan.
 
+## Tampilan (0.4.0)
+- Semua ikon antarmuka (toolbar, tombol shift/hapus/enter/globe, panah, tab, panel) adalah ikon buatan sendiri yang digambar dengan Canvas (`view/Icons.kt`), bukan emoji dan bukan glyph font, sehingga sama di semua perangkat. Emoji hanya muncul sebagai isi panel emoji untuk diketik; tab kategori emoji berupa teks.
+- Toolbar ringkas berisi: Emoji, Clipboard, Edit teks, Terjemahan, Split, Urungkan, Ulangi, Pengaturan. Salin/Potong/Tempel/Pilih semua ada di panel Edit teks.
+- Gaya tombol seragam (sudut, jarak, elevasi tipis, umpan balik tekan); tema Gelap, Terang, Ungu Malam, AMOLED dan Custom dengan kontras yang diuji (WCAG). Warna custom yang tidak terbaca dikoreksi otomatis.
+- Pengaturan dikelompokkan dalam kartu dengan deskripsi Indonesia, mengikuti mode terang/gelap sistem.
+- Hapus (backspace) membuang satu karakter utuh: emoji gabungan, bendera, warna kulit, keycap tidak lagi menyisakan fragmen. Koreksi otomatis tidak pernah menyentuh kata beraksen atau non-Latin.
+- Data pengguna (kata yang dipelajari, clipboard, email) tidak ikut pencadangan otomatis Android.
+
 ## Tes
 `gradle testDebugUnitTest` (lokal) atau tab Actions. Tes memakai kamus asli dari aset dan gesture sintetis; tidak butuh internet.
 Angka akurasi dari gesture sintetis hanyalah pagar regresi, bukan jaminan pada jari nyata.

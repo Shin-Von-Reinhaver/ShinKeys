@@ -27,12 +27,44 @@ data class KbTheme(
 object Themes {
     val names = listOf("Gelap", "Terang", "Ungu Malam", "AMOLED", "Custom")
 
-    fun mix(a: Int, b: Int, t: Float): Int {
-        val r = (Color.red(a) * (1 - t) + Color.red(b) * t).toInt()
-        val g = (Color.green(a) * (1 - t) + Color.green(b) * t).toInt()
-        val bl = (Color.blue(a) * (1 - t) + Color.blue(b) * t).toInt()
-        return Color.rgb(r, g, bl)
+    // ---- matematika warna murni (tanpa kelas Android, supaya bisa dites di JVM) ----
+    fun red(c: Int) = (c shr 16) and 0xFF
+    fun green(c: Int) = (c shr 8) and 0xFF
+    fun blue(c: Int) = c and 0xFF
+    fun rgb(r: Int, g: Int, b: Int) = (0xFF shl 24) or (r.coerceIn(0, 255) shl 16) or (g.coerceIn(0, 255) shl 8) or b.coerceIn(0, 255)
+
+    fun mix(a: Int, b: Int, t: Float): Int =
+        rgb((red(a) * (1 - t) + red(b) * t).toInt(), (green(a) * (1 - t) + green(b) * t).toInt(), (blue(a) * (1 - t) + blue(b) * t).toInt())
+
+    /** Luminans relatif WCAG 2.x. */
+    fun luminance(c: Int): Double {
+        fun ch(v: Int): Double { val x = v / 255.0; return if (x <= 0.03928) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4) }
+        return 0.2126 * ch(red(c)) + 0.7152 * ch(green(c)) + 0.0722 * ch(blue(c))
     }
+
+    /** Rasio kontras WCAG (1..21). */
+    fun contrast(a: Int, b: Int): Double {
+        val la = luminance(a); val lb = luminance(b)
+        return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+    }
+
+    fun isLight(color: Int): Boolean = luminance(color) > 0.4
+
+    /** Warna teks (hitam/putih pekat) yang paling terbaca di atas [background]. */
+    fun onColor(background: Int): Int =
+        if (contrast(0xFF111111.toInt(), background) >= contrast(0xFFFFFFFF.toInt(), background)) 0xFF111111.toInt() else 0xFFFFFFFF.toInt()
+
+    /** Pertahankan [fg] bila cukup kontras terhadap [bg]; jika tidak, geser ke hitam/putih sampai [min] terpenuhi. */
+    fun ensureContrast(fg: Int, bg: Int, min: Double): Int {
+        if (contrast(fg, bg) >= min) return fg
+        val target = onColor(bg)
+        var t = 0.1f
+        while (t < 1f) { val c = mix(fg, target, t); if (contrast(c, bg) >= min) return c; t += 0.1f }
+        return target
+    }
+
+    /** Gelapkan sedikit ([amount] 0..1), dipakai untuk bayangan bawah tombol. */
+    fun shade(c: Int, amount: Float): Int = mix(c, 0xFF000000.toInt(), amount)
 
     fun parse(hex: String, fallback: Int): Int = try {
         Color.parseColor(hex.trim())
@@ -40,27 +72,28 @@ object Themes {
         fallback
     }
 
-    fun isLight(color: Int): Boolean =
-        (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) > 150
-
-    fun onColor(background: Int): Int = if (isLight(background)) 0xFF111111.toInt() else 0xFFFFFFFF.toInt()
-
-    fun resolve(prefs: Prefs): KbTheme = when (prefs.themeIndex) {
-        0 -> KbTheme(names[0], 0xFF1B1F23.toInt(), 0xFF2F3338.toInt(), 0xFF4A4F55.toInt(),
-            0xFFE8EAED.toInt(), 0xFF9AA0A6.toInt(), 0xFF8AB4F8.toInt())
-        1 -> KbTheme(names[1], 0xFFECEFF1.toInt(), 0xFFFFFFFF.toInt(), 0xFFCFD8DC.toInt(),
-            0xFF202124.toInt(), 0xFF5F6368.toInt(), 0xFF1A73E8.toInt())
+    /** Tema bawaan (0..3) tanpa membutuhkan Android; null untuk indeks Custom. */
+    fun builtin(index: Int): KbTheme? = when (index) {
+        0 -> KbTheme(names[0], 0xFF1B1F23.toInt(), 0xFF2F3338.toInt(), 0xFF454B52.toInt(),
+            0xFFE8EAED.toInt(), 0xFFA9AFB6.toInt(), 0xFF8AB4F8.toInt())
+        1 -> KbTheme(names[1], 0xFFD9DEE3.toInt(), 0xFFFFFFFF.toInt(), 0xFFB7C0C8.toInt(),
+            0xFF202124.toInt(), 0xFF565B61.toInt(), 0xFF1A73E8.toInt())
         2 -> KbTheme(names[2], 0xFF14002E.toInt(), 0xFF2A1458.toInt(), 0xFF3D2080.toInt(),
-            0xFFF3E8FF.toInt(), 0xFFB9A5E6.toInt(), 0xFFA78BFA.toInt())
-        3 -> KbTheme(names[3], 0xFF000000.toInt(), 0xFF1A1A1A.toInt(), 0xFF2B2B2B.toInt(),
-            0xFFFFFFFF.toInt(), 0xFF888888.toInt(), 0xFFBB86FC.toInt())
-        else -> {
-            val bg = parse(prefs.customBg, 0xFF14002E.toInt())
-            val key = parse(prefs.customKey, 0xFF2A1458.toInt())
-            val text = parse(prefs.customText, 0xFFF3E8FF.toInt())
-            val accent = parse(prefs.customAccent, 0xFFA78BFA.toInt())
-            KbTheme(names[4], bg, key, mix(key, text, 0.15f), text, mix(text, bg, 0.4f), accent)
-        }
+            0xFFF3E8FF.toInt(), 0xFFC4B3EE.toInt(), 0xFFA78BFA.toInt())
+        3 -> KbTheme(names[3], 0xFF000000.toInt(), 0xFF1A1A1A.toInt(), 0xFF2E2E2E.toInt(),
+            0xFFFFFFFF.toInt(), 0xFF9A9A9A.toInt(), 0xFFBB86FC.toInt())
+        else -> null
+    }
+
+    fun resolve(prefs: Prefs): KbTheme = builtin(prefs.themeIndex) ?: run {
+        val bg = parse(prefs.customBg, 0xFF14002E.toInt())
+        val key = parse(prefs.customKey, 0xFF2A1458.toInt())
+        val special = mix(key, parse(prefs.customText, 0xFFF3E8FF.toInt()), 0.15f)
+        // warna kustom yang kontrasnya terlalu rendah dikoreksi otomatis supaya tetap terbaca
+        val text = ensureContrast(parse(prefs.customText, 0xFFF3E8FF.toInt()), special, 4.5)
+            .let { ensureContrast(it, key, 4.5) }
+        val accent = parse(prefs.customAccent, 0xFFA78BFA.toInt())
+        KbTheme(names[4], bg, key, special, text, ensureContrast(mix(text, key, 0.35f), key, 3.0), accent)
     }
 
     fun bgFile(context: Context) = File(context.filesDir, "bg.jpg")

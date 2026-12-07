@@ -70,6 +70,14 @@ class RealLexiconTest {
         assertNull(id.corrector.correct("xyzqwv", emptyMap()))                           // jauh dari kata mana pun
     }
 
+    @Test fun accentedAndNonLatinWordsAreNeverTouched() {
+        // bug terbukti sebelumnya: "caf\u00E9" -> "cafe" dan "resum\u00E9" -> "resume" (aksen hilang)
+        for (w in listOf("caf\u00E9", "resum\u00E9", "na\u00EFve", "se\u00F1or", "Z\u00FCrich", "fa\u00E7ade", "\u65E5\u672C\u8A9E\u3067\u3059", "\u043F\u0440\u0438\u0432\u0435\u0442")) {
+            assertNull("$w tidak boleh dikoreksi", en.corrector.correct(w, emptyMap()))
+            assertNull("$w tidak boleh dikoreksi", id.corrector.correct(w, emptyMap()))
+        }
+    }
+
     @Test fun noCommonWordIsEverChanged() {
         for (lang in listOf(id, en)) {
             val touched = lang.lexicon.topWords(3000).filter { lang.corrector.correct(it, emptyMap()) != null }

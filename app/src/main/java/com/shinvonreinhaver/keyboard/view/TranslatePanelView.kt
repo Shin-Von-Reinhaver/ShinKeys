@@ -14,6 +14,7 @@ import com.google.mlkit.nl.translate.TranslatorOptions
 import com.google.mlkit.common.model.DownloadConditions
 import com.shinvonreinhaver.keyboard.data.Prefs
 import com.shinvonreinhaver.keyboard.theme.KbTheme
+import com.shinvonreinhaver.keyboard.theme.Themes
 
 /**
  * Panel terjemahan. Memakai ML Kit Translate yang berjalan di perangkat: teks pengguna TIDAK dikirim
@@ -78,62 +79,62 @@ class TranslatePanelView(
         orientation = VERTICAL
         val t = host.theme
         val pad = context.dpi(4f)
-        setPadding(pad, pad, pad, pad)
+        setPadding(pad, 0, pad, pad)
 
-        val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(TextView(context).apply {
-            text = "\u2190"; textSize = 20f; gravity = Gravity.CENTER; setTextColor(t.text)
-            background = roundedBg(t.keySpecial, context.dpi(18f).toFloat())
-            setOnClickListener { host.close() }
-        }, LayoutParams(context.dpi(36f), context.dpi(36f)))
+        addView(PanelUi.header(context, t, "Terjemahan", { host.close() }), PanelUi.headerLp(context))
 
-        srcBtn = chip { src = (src + 1) % langs.size; onLangChanged() }
-        tgtBtn = chip { tgt = (tgt + 1) % langs.size; onLangChanged() }
-        val swap = TextView(context).apply {
-            text = "\u21C4"; textSize = 18f; gravity = Gravity.CENTER; setTextColor(t.text)
+        // pilihan bahasa: [sumber] <-> [tujuan]
+        val langBar = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        srcBtn = chip("Bahasa sumber") { src = (src + 1) % langs.size; onLangChanged() }
+        tgtBtn = chip("Bahasa tujuan") { tgt = (tgt + 1) % langs.size; onLangChanged() }
+        val swap = IconView(context).apply {
+            icon = Icon.SWAP
+            tint = t.text
+            pressedColor = withAlpha(t.text, 30)
+            iconDp = 20f
+            contentDescription = "Tukar bahasa sumber dan tujuan"
             setOnClickListener { val x = src; src = tgt; tgt = x; onLangChanged() }
         }
-        header.addView(srcBtn, LayoutParams(0, context.dpi(34f), 1f).apply { setMargins(context.dpi(6f), 0, 0, 0) })
-        header.addView(swap, LayoutParams(context.dpi(36f), context.dpi(34f)))
-        header.addView(tgtBtn, LayoutParams(0, context.dpi(34f), 1f))
-        addView(header, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dpi(40f)))
+        langBar.addView(srcBtn, LayoutParams(0, context.dpi(36f), 1f).apply { setMargins(context.dpi(4f), 0, 0, 0) })
+        langBar.addView(swap, LayoutParams(context.dpi(44f), context.dpi(36f)))
+        langBar.addView(tgtBtn, LayoutParams(0, context.dpi(36f), 1f).apply { setMargins(0, 0, context.dpi(4f), 0) })
+        addView(langBar, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dpi(40f)))
 
         sourceView = TextView(context).apply {
-            textSize = 13f; setTextColor(t.text); alpha = 0.7f
+            setCappedSp(13f); setTextColor(t.hint)
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END
-            setPadding(context.dpi(8f), 0, context.dpi(8f), 0)
+            setPadding(context.dpi(10f), context.dpi(2f), context.dpi(10f), 0)
         }
         addView(sourceView, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         resultView = TextView(context).apply {
-            textSize = 16f; setTextColor(t.text)
-            setPadding(context.dpi(8f), context.dpi(4f), context.dpi(8f), context.dpi(4f))
+            setCappedSp(16f); setTextColor(t.text)
+            setPadding(context.dpi(10f), context.dpi(6f), context.dpi(10f), context.dpi(6f))
         }
         val scroll = ScrollView(context).apply { addView(resultView) }
         addView(scroll, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val bar = LinearLayout(context)
-        goBtn = action("Terjemahkan") { translate() }
-        replaceBtn = action("Pakai hasil") { commit() }
-        bar.addView(goBtn, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f))
-        bar.addView(replaceBtn, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        addView(bar, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dpi(38f)))
+        goBtn = PanelUi.button(context, t, "Terjemahkan", primary = true) { translate() }
+        replaceBtn = PanelUi.button(context, t, "Pakai hasil") { commit() }
+        val m = context.dpi(3f)
+        bar.addView(goBtn, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f).apply { setMargins(m, m, m, m) })
+        bar.addView(replaceBtn, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(m, m, m, m) })
+        addView(bar, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dpi(44f)))
 
         loadSource()
         refresh()
     }
 
-    private fun chip(onClick: () -> Unit) = TextView(context).apply {
-        textSize = 14f; gravity = Gravity.CENTER; setTextColor(host.theme.text)
-        background = roundedBg(host.theme.key, context.dpi(10f).toFloat())
-        setOnClickListener { onClick() }
-    }
-
-    private fun action(label: String, onClick: () -> Unit) = TextView(context).apply {
-        text = label; textSize = 14f; gravity = Gravity.CENTER; setTextColor(host.theme.text)
-        background = roundedBg(host.theme.key, context.dpi(10f).toFloat())
-        val m = context.dpi(3f)
-        layoutParams = LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(m, m, m, m) }
+    private fun chip(desc: String, onClick: () -> Unit) = TextView(context).apply {
+        setCappedSp(14f)
+        gravity = Gravity.CENTER
+        maxLines = 1
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setTextColor(host.theme.text)
+        background = PanelUi.keyBg(context, host.theme.keySpecial, Themes.mix(host.theme.keySpecial, host.theme.accent, 0.5f))
+        contentDescription = desc
+        isClickable = true
         setOnClickListener { onClick() }
     }
 
@@ -156,8 +157,9 @@ class TranslatePanelView(
     private fun refresh() {
         srcBtn.text = langs[src].name
         tgtBtn.text = langs[tgt].name
-        replaceBtn.alpha = if (result != null) 1f else 0.45f
-        goBtn.alpha = if (running) 0.45f else 1f
+        replaceBtn.alpha = if (result != null) 1f else 0.4f
+        replaceBtn.isClickable = result != null
+        goBtn.alpha = if (running) 0.5f else 1f
     }
 
     private fun translate() {

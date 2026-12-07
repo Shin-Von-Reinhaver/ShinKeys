@@ -39,6 +39,11 @@ import com.shinvonreinhaver.keyboard.theme.KbTheme
 import com.shinvonreinhaver.keyboard.theme.Themes
 import com.shinvonreinhaver.keyboard.view.ClipboardPanelView
 import com.shinvonreinhaver.keyboard.view.EditPanelView
+import com.shinvonreinhaver.keyboard.view.Icon
+import com.shinvonreinhaver.keyboard.view.IconView
+import com.shinvonreinhaver.keyboard.view.roundedBg
+import com.shinvonreinhaver.keyboard.view.setCappedSp
+import com.shinvonreinhaver.keyboard.view.withAlpha
 import com.shinvonreinhaver.keyboard.view.EmojiPanelView
 import com.shinvonreinhaver.keyboard.view.KeyboardView
 import com.shinvonreinhaver.keyboard.view.TranslatePanelView
@@ -73,6 +78,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     private var root: LinearLayout? = null
     private var toolbar: LinearLayout? = null
     private var suggestionBar: LinearLayout? = null
+    private val slots = ArrayList<TextView>()
     private var container: FrameLayout? = null
     private var keyboardView: KeyboardView? = null
     private var activePanel: View? = null
@@ -127,23 +133,28 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     override fun onCreateInputView(): View {
         val r = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
+        // toolbar: ikon custom berbobot sama, tanpa scroll (semua aksi terlihat)
         val tb = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val tbScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(tb)
-        }
-        r.addView(tbScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)))
+        r.addView(tb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)))
 
-        val sb = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val sb = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpi(4f), 0, dpi(4f), 0)
+        }
+        slots.clear()
         repeat(3) { i ->
-            sb.addView(TextView(this).apply {
-                textSize = 16f
+            val t = TextView(this).apply {
+                setCappedSp(16f)
                 gravity = Gravity.CENTER
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setPadding(dpi(6f), 0, dpi(6f), 0)
+                setPadding(dpi(8f), 0, dpi(8f), 0)
                 setOnClickListener { applySuggestion(i) }
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            }
+            slots += t
+            sb.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                setMargins(dpi(2f), dpi(3f), dpi(2f), dpi(3f))
+            })
         }
         r.addView(sb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)))
 
@@ -188,20 +199,22 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        // panel yang terbuka dibangun untuk ukuran lama; kembali ke keyboard agar tidak terpotong setelah rotasi
+        if (activePanel != null) showKeyboardPanel()
         applyAll()
     }
 
     // ---------- tampilan ----------
 
-    private fun enterLabel(): String {
-        val info = currentInputEditorInfo ?: return "\u23CE"
-        if (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return "\u23CE"
+    private fun enterIcon(): Icon {
+        val info = currentInputEditorInfo ?: return Icon.ENTER
+        if (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return Icon.ENTER
         return when (info.imeOptions and EditorInfo.IME_MASK_ACTION) {
-            EditorInfo.IME_ACTION_SEARCH -> "\uD83D\uDD0D"
-            EditorInfo.IME_ACTION_SEND -> "\u27A4"
-            EditorInfo.IME_ACTION_GO, EditorInfo.IME_ACTION_NEXT -> "\u2192"
-            EditorInfo.IME_ACTION_DONE -> "\u2713"
-            else -> "\u23CE"
+            EditorInfo.IME_ACTION_SEARCH -> Icon.SEARCH
+            EditorInfo.IME_ACTION_SEND -> Icon.SEND
+            EditorInfo.IME_ACTION_GO, EditorInfo.IME_ACTION_NEXT -> Icon.NEXT
+            EditorInfo.IME_ACTION_DONE -> Icon.CHECK
+            else -> Icon.ENTER
         }
     }
 
@@ -214,14 +227,19 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         kv.swipeEnabled = prefs.swipeTyping && !sensitive && fieldKind == FieldKind.NORMAL && layer == Layer.LETTERS
         ensureLoaded(prefs.lang)
         val rows = if (prefs.numberRow) 5 else 4
-        container?.layoutParams?.height = (rows * prefs.keyHeight + 8).let { dpi(it.toFloat()) }
+        // tinggi total (toolbar 40 + saran 40 + tombol) dibatasi ~56% tinggi layar agar kolom teks tetap terlihat
+        val dm = resources.displayMetrics
+        val screenDp = dm.heightPixels / dm.density
+        val maxKeyDp = (screenDp * 0.56f - 80f - 8f) / rows
+        val keyDp = minOf(prefs.keyHeight.toFloat(), maxKeyDp).coerceAtLeast(MIN_KEY_DP)
+        container?.layoutParams?.height = dpi(rows * keyDp + 8f)
         container?.requestLayout()
 
         rebuildToolbar()
         refreshSuggestionColors()
 
         val kind = fieldKind
-        val el = enterLabel()
+        val el = enterIcon()
         val layout = when (layer) {
             Layer.LETTERS -> Layouts.letters(kind, prefs.numberRow, el)
             Layer.SYMBOLS1 -> Layouts.symbols1(kind, el)
@@ -239,34 +257,49 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     private fun rebuildToolbar() {
         val tb = toolbar ?: return
         tb.removeAllViews()
-        fun btn(label: String, action: () -> Unit) {
-            tb.addView(TextView(this).apply {
-                text = label
-                textSize = 18f
-                gravity = Gravity.CENTER
-                setTextColor(theme.text)
-                setPadding(dpi(13f), 0, dpi(13f), 0)
+        fun btn(icon: Icon, desc: String, active: Boolean = false, action: () -> Unit) {
+            tb.addView(IconView(this).apply {
+                this.icon = icon
+                tint = if (active) theme.accent else theme.text
+                pressedColor = withAlpha(theme.text, 28)
+                iconDp = 22f
+                contentDescription = desc
                 setOnClickListener { haptic(); action() }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         }
-        btn("\uD83D\uDE00") { showPanel(EmojiPanelView(this, this)) }
-        btn("\u2194\uFE0F") { prefs.splitMode = !prefs.splitMode; applyAll() }
-        btn("\uD83D\uDCCB") { showPanel(ClipboardPanelView(this, this, clips)) }
-        btn("\uD83D\uDCDD") { showPanel(EditPanelView(this, this)) }
-        btn("\uD83C\uDF10") { showPanel(TranslatePanelView(this, this, prefs)) }
-        btn("\u21A9\uFE0F") { sendCtrl(KeyEvent.KEYCODE_Z, false) }
-        btn("\u21AA\uFE0F") { sendCtrl(KeyEvent.KEYCODE_Z, true) }
-        btn("\uD83D\uDCC4") { copy() }
-        btn("\u2702\uFE0F") { cut() }
-        btn("\uD83D\uDCE5") { paste() }
-        btn("\u2699\uFE0F") {
+        val split = prefs.effectiveSplit(this)
+        btn(Icon.EMOJI, "Emoji") { showPanel(EmojiPanelView(this, this)) }
+        btn(Icon.CLIPBOARD, "Riwayat clipboard") { showPanel(ClipboardPanelView(this, this, clips)) }
+        btn(Icon.EDIT, "Pengeditan teks") { showPanel(EditPanelView(this, this)) }
+        btn(Icon.TRANSLATE, "Terjemahkan") { showPanel(TranslatePanelView(this, this, prefs)) }
+        btn(Icon.SPLIT, if (split) "Matikan keyboard terpisah" else "Nyalakan keyboard terpisah", split) {
+            prefs.splitMode = !prefs.splitMode; applyAll()
+        }
+        btn(Icon.UNDO, "Urungkan") { sendCtrl(KeyEvent.KEYCODE_Z, false) }
+        btn(Icon.REDO, "Ulangi") { sendCtrl(KeyEvent.KEYCODE_Z, true) }
+        btn(Icon.SETTINGS, "Pengaturan ShinKey") {
             startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 
     private fun refreshSuggestionColors() {
-        val sb = suggestionBar ?: return
-        for (i in 0 until sb.childCount) (sb.getChildAt(i) as TextView).setTextColor(theme.text)
+        slots.forEachIndexed { i, t ->
+            t.setTextColor(theme.text)
+            t.typeface = if (i == 0) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+            t.background = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_pressed), roundedBg(withAlpha(theme.text, 26), dpi(9f).toFloat()))
+                addState(intArrayOf(), android.graphics.drawable.ColorDrawable(0))
+            }
+        }
+    }
+
+    private fun showSuggestionTexts(list: List<Suggestion>) {
+        slots.forEachIndexed { i, t ->
+            val text = list.getOrNull(i)?.text.orEmpty()
+            t.text = text
+            t.isClickable = text.isNotEmpty()
+            t.contentDescription = if (text.isEmpty()) null else "Saran: $text"
+        }
     }
 
     private fun showPanel(panel: View) {
@@ -381,9 +414,10 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
             ic.commitText("", 1)
             return
         }
-        val before = ic.getTextBeforeCursor(1, 0)
+        // hapus satu "karakter" utuh: urutan emoji (ZWJ, bendera, warna kulit, keycap) tidak boleh menyisakan fragmen
+        val before = ic.getTextBeforeCursor(64, 0)
         if (before.isNullOrEmpty()) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
-        else ic.deleteSurroundingTextInCodePoints(1, 0)
+        else ic.deleteSurroundingText(com.shinvonreinhaver.keyboard.text.Graphemes.backspaceLength(before), 0)
     }
 
     private fun enter(ic: InputConnection) {
@@ -518,8 +552,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         autoCap()
         // kandidat alternatif di bar saran; memilihnya mengganti kata hasil swipe
         suggestions = found.map { Suggestion(cased(it), best.length + 1, true, false) }
-        val sb = suggestionBar ?: return
-        for (i in 0 until sb.childCount) (sb.getChildAt(i) as TextView).text = suggestions.getOrNull(i)?.text ?: ""
+        showSuggestionTexts(suggestions)
     }
 
     /** Hapus tepat setelah swipe menghapus seluruh kata hasil swipe. */
@@ -583,10 +616,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
             }
         }
         suggestions = out
-        val sb = suggestionBar ?: return
-        for (i in 0 until sb.childCount) {
-            (sb.getChildAt(i) as TextView).text = out.getOrNull(i)?.text ?: ""
-        }
+        showSuggestionTexts(out)
     }
 
     private fun applySuggestion(index: Int) {
@@ -719,5 +749,9 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     override fun commitClip(text: String) {
         currentInputConnection?.commitText(text, 1)
         close()
+    }
+
+    private companion object {
+        const val MIN_KEY_DP = 32f
     }
 }
