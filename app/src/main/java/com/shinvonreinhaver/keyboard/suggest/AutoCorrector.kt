@@ -1,32 +1,40 @@
 package com.shinvonreinhaver.keyboard.suggest
 
+import com.shinvonreinhaver.keyboard.lexicon.Lexicon
+
 /**
- * Koreksi otomatis konservatif. Sengaja hati-hati agar tidak mengubah kata secara keliru:
- * - hanya kata berisi huruf, panjang minimal [MIN_LEN];
- * - tidak menyentuh kata yang sudah ada di kamus atau yang pernah dipelajari dari ketikan pengguna;
- * - kandidat harus berjarak edit 1 (salah huruf, huruf kurang/lebih, atau dua huruf tertukar),
- *   diawali huruf yang sama, dan HARUS tunggal (jika ada dua kandidat atau lebih, tidak dikoreksi).
- * Karena kamus bawaan masih kecil, koreksi hanya terjadi untuk kata-kata yang ada di kamus tersebut.
+ * Koreksi otomatis konservatif. Tidak mengganti kata bila:
+ * - kata sudah ada di kamus, pernah dipelajari pengguna, atau dikenali sebagai bentuk turunan sah ([isKnownForm]);
+ * - kata bukan murni huruf atau lebih pendek dari [MIN_LEN];
+ * - kata berhuruf kapital di tengah kalimat (kemungkinan nama) dan [allowCapitalized] = false;
+ * - kandidat tidak tunggal (dua kandidat berbeda atau lebih = ambigu, tidak menebak).
+ * Kandidat harus ada di kamus, cukup umum ([minCandidateZipf]), berjarak edit 1 (ganti, sisip/hapus, atau tukar
+ * dua huruf bersebelahan) dan berawalan huruf yang sama.
  */
-class AutoCorrector(seed: List<String>) {
+class AutoCorrector(
+    private val lexicon: Lexicon,
+    private val isKnownForm: (String) -> Boolean = { false },
+    private val minCandidateZipf: Double = 0.0
+) {
+    constructor(seed: List<String>) : this(Lexicon.fromRanked(seed))
 
-    private val dict: Set<String> = seed.map { it.lowercase() }.toHashSet()
-    private val byLen: Map<Int, List<String>> = dict.groupBy { it.length }
-
-    /** Mengembalikan kata pengganti (huruf besar/kecil mengikuti [word]) atau null bila tidak perlu dikoreksi. */
-    fun correct(word: String, learned: Map<String, Int>): String? {
+    fun correct(word: String, learned: Map<String, Int>, allowCapitalized: Boolean = true): String? {
         if (word.length < MIN_LEN || !word.all { it.isLetter() }) return null
         val w = word.lowercase()
-        if (w in dict || (learned[w] ?: 0) > 0) return null
+        if (w[0] !in 'a'..'z') return null
+        if (!allowCapitalized && word.any { it.isUpperCase() }) return null
+        if (lexicon.contains(w) || (learned[w] ?: 0) > 0) return null
+        if (isKnownForm(w)) return null
 
         var found: String? = null
-        for (len in (w.length - 1)..(w.length + 1)) {
-            for (c in byLen[len].orEmpty()) {
-                if (c[0] != w[0]) continue
-                if (distanceIsOne(w, c)) {
-                    if (found != null && found != c) return null // ambigu: jangan menebak
-                    found = c
-                }
+        for (i in lexicon.indicesByFirstLetter(w[0])) {
+            val c = lexicon.word(i)
+            val d = c.length - w.length
+            if (d < -1 || d > 1) continue
+            if (lexicon.zipfAt(i) < minCandidateZipf) continue
+            if (distanceIsOne(w, c)) {
+                if (found != null && found != c) return null // ambigu: jangan menebak
+                found = c
             }
         }
         return found?.let { WordSuggester.matchCase(word, it) }
@@ -43,9 +51,9 @@ class AutoCorrector(seed: List<String>) {
             var i = 0
             while (i < a.length && i < b.length && a[i] == b[i]) i++
             if (diff == 0) {
-                if (a.substring(i + 1) == b.substring(i + 1)) return true // ganti 1 huruf
+                if (a.substring(i + 1) == b.substring(i + 1)) return true
                 return i + 1 < a.length && a[i] == b[i + 1] && a[i + 1] == b[i] &&
-                    a.substring(i + 2) == b.substring(i + 2) // tukar 2 huruf
+                    a.substring(i + 2) == b.substring(i + 2)
             }
             val longer = if (diff > 0) a else b
             val shorter = if (diff > 0) b else a
