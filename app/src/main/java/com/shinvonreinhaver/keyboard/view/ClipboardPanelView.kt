@@ -4,13 +4,15 @@ import android.content.Context
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.shinvonreinhaver.keyboard.data.ClipboardStore
 import com.shinvonreinhaver.keyboard.theme.KbTheme
+import com.shinvonreinhaver.keyboard.theme.Themes
 
-/** Riwayat clipboard: ketuk = tempel, tahan = sematkan/lepas sematan. */
+/** Riwayat clipboard: ketuk = tempel, tahan = sematkan/lepas sematan. Disimpan hanya di perangkat. */
 class ClipboardPanelView(
     context: Context,
     private val host: Host,
@@ -28,22 +30,16 @@ class ClipboardPanelView(
     init {
         orientation = VERTICAL
         val t = host.theme
-        val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(TextView(context).apply {
-            text = "\u2190"; textSize = 20f; gravity = Gravity.CENTER; setTextColor(t.text)
-            background = roundedBg(t.keySpecial, context.dpi(18f).toFloat())
-            setOnClickListener { host.close() }
-        }, LayoutParams(context.dpi(36f), context.dpi(36f)).apply { setMargins(context.dpi(4f), 0, 0, 0) })
-        header.addView(TextView(context).apply {
-            text = "Clipboard (tahan = sematkan)"; textSize = 15f; setTextColor(t.text)
-            setPadding(context.dpi(12f), 0, 0, 0)
-        }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(TextView(context).apply {
-            text = "Hapus"; textSize = 14f; gravity = Gravity.CENTER; setTextColor(t.text)
-            background = roundedBg(t.keySpecial, context.dpi(10f).toFloat())
-            setOnClickListener { store.clearUnpinned(); render() }
-        }, LayoutParams(context.dpi(60f), context.dpi(32f)).apply { setMargins(0, 0, context.dpi(6f), 0) })
-        addView(header, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dpi(40f)))
+        val clear = PanelUi.button(context, t, "Hapus semua") { store.clearUnpinned(); render() }
+        clear.contentDescription = "Hapus semua yang tidak disematkan"
+        addView(
+            PanelUi.header(context, t, "Clipboard", { host.close() }, clear.also {
+                it.layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, context.dpi(34f)).apply {
+                    setMargins(0, 0, context.dpi(8f), 0)
+                }
+            }),
+            PanelUi.headerLp(context)
+        )
 
         val scroll = ScrollView(context)
         scroll.addView(list)
@@ -57,23 +53,47 @@ class ClipboardPanelView(
         val items = store.items()
         if (items.isEmpty()) {
             list.addView(TextView(context).apply {
-                text = "Belum ada yang disalin. Teks yang kamu salin akan muncul di sini."
-                setTextColor(t.hint); setPadding(context.dpi(14f), context.dpi(14f), context.dpi(14f), 0)
-            })
+                text = "Belum ada yang disalin.\nTeks yang kamu salin akan muncul di sini."
+                setCappedSp(14f)
+                gravity = Gravity.CENTER
+                setTextColor(t.hint)
+                setPadding(context.dpi(16f), context.dpi(24f), context.dpi(16f), 0)
+            }, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             return
         }
+        list.addView(TextView(context).apply {
+            text = "Ketuk untuk menempel, tahan untuk menyematkan."
+            setCappedSp(12f)
+            setTextColor(t.hint)
+            setPadding(context.dpi(14f), 0, context.dpi(14f), context.dpi(2f))
+        })
         for (item in items) {
-            list.addView(TextView(context).apply {
-                text = (if (item.pinned) "\uD83D\uDCCC " else "") + item.text
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-                textSize = 15f
-                setTextColor(t.text)
-                background = roundedBg(t.key, context.dpi(10f).toFloat())
+            val row = LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                background = PanelUi.keyBg(context, t.key, Themes.mix(t.key, t.accent, 0.4f))
                 setPadding(context.dpi(12f), context.dpi(10f), context.dpi(12f), context.dpi(10f))
+                minimumHeight = context.dpi(44f)
+                isClickable = true
+                isFocusable = true
+                contentDescription = (if (item.pinned) "Tersemat: " else "") + item.text
                 setOnClickListener { host.commitClip(item.text) }
                 setOnLongClickListener { store.togglePin(item.text); render(); true }
-            }, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            }
+            if (item.pinned) {
+                row.addView(ImageView(context).apply {
+                    setImageDrawable(IconDrawable(Icon.PIN, t.accent, context.dpi(16f)))
+                    importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, LayoutParams(context.dpi(16f), context.dpi(16f)).apply { setMargins(0, 0, context.dpi(8f), 0) })
+            }
+            row.addView(TextView(context).apply {
+                text = item.text
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                setCappedSp(15f)
+                setTextColor(t.text)
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            list.addView(row, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 setMargins(context.dpi(6f), context.dpi(3f), context.dpi(6f), context.dpi(3f))
             })
         }

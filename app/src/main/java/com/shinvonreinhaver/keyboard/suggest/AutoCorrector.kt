@@ -5,7 +5,7 @@ import com.shinvonreinhaver.keyboard.lexicon.Lexicon
 /**
  * Koreksi otomatis konservatif. Tidak mengganti kata bila:
  * - kata sudah ada di kamus, pernah dipelajari pengguna, atau dikenali sebagai bentuk turunan sah ([isKnownForm]);
- * - kata bukan murni huruf atau lebih pendek dari [MIN_LEN];
+ * - kata bukan murni huruf ASCII a-z (aksen/aksara lain tidak disentuh) atau lebih pendek dari [MIN_LEN];
  * - kata berhuruf kapital di tengah kalimat (kemungkinan nama) dan [allowCapitalized] = false;
  * - kandidat tidak tunggal (dua kandidat berbeda atau lebih = ambigu, tidak menebak).
  * Kandidat harus ada di kamus, cukup umum ([minCandidateZipf]), berjarak edit 1 (ganti, sisip/hapus, atau tukar
@@ -19,9 +19,9 @@ class AutoCorrector(
     constructor(seed: List<String>) : this(Lexicon.fromRanked(seed))
 
     fun correct(word: String, learned: Map<String, Int>, allowCapitalized: Boolean = true): String? {
-        if (word.length < MIN_LEN || !word.all { it.isLetter() }) return null
+        // hanya huruf Latin ASCII: kata beraksen/non-Latin (café, señor, Zürich, 日本語) tidak pernah disentuh
+        if (word.length < MIN_LEN || !word.all { it in 'a'..'z' || it in 'A'..'Z' }) return null
         val w = word.lowercase()
-        if (w[0] !in 'a'..'z') return null
         if (!allowCapitalized && word.any { it.isUpperCase() }) return null
         if (lexicon.contains(w) || (learned[w] ?: 0) > 0) return null
         if (isKnownForm(w)) return null

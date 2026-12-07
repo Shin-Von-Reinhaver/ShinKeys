@@ -6,7 +6,12 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
@@ -14,6 +19,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -26,20 +32,26 @@ import com.shinvonreinhaver.keyboard.data.EmailStore
 import com.shinvonreinhaver.keyboard.data.Prefs
 import com.shinvonreinhaver.keyboard.data.WordStore
 import com.shinvonreinhaver.keyboard.theme.Themes
+import com.shinvonreinhaver.keyboard.view.PanelUi
 import com.shinvonreinhaver.keyboard.view.dpi
+import com.shinvonreinhaver.keyboard.view.roundedBg
+import com.shinvonreinhaver.keyboard.view.withAlpha
 import java.io.FileOutputStream
 import kotlin.math.max
 
-/** Layar pengaturan + panduan aktivasi. UI dibuat lewat kode agar tanpa dependensi tambahan. */
+/** Layar pengaturan + panduan aktivasi. UI dibuat lewat kode agar tanpa dependensi tambahan; mengikuti mode terang/gelap sistem. */
 class SettingsActivity : Activity() {
 
     private lateinit var prefs: Prefs
     private lateinit var emails: EmailStore
     private lateinit var words: WordStore
+    private lateinit var pal: SettingsPalette
     private lateinit var root: LinearLayout
     private lateinit var statusView: TextView
     private lateinit var emailBox: LinearLayout
     private lateinit var themeInfo: TextView
+    private lateinit var swatchRow: LinearLayout
+    private var card: LinearLayout? = null
 
     private val reqImage = 11
     private val reqAccount = 12
@@ -49,13 +61,19 @@ class SettingsActivity : Activity() {
         prefs = Prefs(this)
         emails = EmailStore(this)
         words = WordStore(this)
+        val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        pal = SettingsPalette.forNight(night)
 
-        val scroll = ScrollView(this)
+        val scroll = ScrollView(this).apply { setBackgroundColor(pal.bg); isFillViewport = true }
+        // konten dipusatkan dan dibatasi lebarnya supaya nyaman di tablet dan layar landscape
+        val outer = LinearLayout(this).apply { gravity = Gravity.CENTER_HORIZONTAL }
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dpi(16f), dpi(16f), dpi(16f), dpi(32f))
+            setPadding(dpi(16f), dpi(20f), dpi(16f), dpi(40f))
         }
-        scroll.addView(root)
+        val maxW = dpi(640f)
+        outer.addView(root, LinearLayout.LayoutParams(maxW, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.CENTER_HORIZONTAL })
+        scroll.addView(outer, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         setContentView(scroll)
         build()
     }
@@ -70,54 +88,127 @@ class SettingsActivity : Activity() {
         val enabled = imm.enabledInputMethodList.any { it.packageName == packageName }
         val current = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD) ?: ""
         return when {
-            !enabled -> "Status: belum diaktifkan. Langkah 1: aktifkan keyboard."
-            current.startsWith(packageName) -> "Status: aktif dan sedang dipakai."
-            else -> "Status: sudah diaktifkan, tapi belum dipilih. Langkah 2: pilih keyboard."
+            !enabled -> "Belum diaktifkan. Langkah 1: aktifkan ShinKey di pengaturan perangkat."
+            current.startsWith(packageName) -> "Aktif dan sedang dipakai."
+            else -> "Sudah diaktifkan, tetapi belum dipilih. Langkah 2: pilih ShinKey sebagai keyboard."
         }
     }
 
     // ---------- komponen UI ----------
 
-    private fun section(title: String) {
+    private fun section(title: String, desc: String? = null) {
+        card = null
         root.addView(TextView(this).apply {
             text = title
-            textSize = 17f
+            textSize = 13f
+            letterSpacing = 0.04f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.parseColor("#4B2BD6"))
-            setPadding(0, dpi(22f), 0, dpi(6f))
+            setTextColor(pal.accent)
+            setPadding(dpi(6f), dpi(24f), 0, dpi(if (desc == null) 8f else 2f))
+            isAllCaps = false
+        })
+        if (desc != null) root.addView(TextView(this).apply {
+            text = desc
+            textSize = 13f
+            setTextColor(pal.text2)
+            setPadding(dpi(6f), 0, dpi(6f), dpi(8f))
+        })
+        card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg(pal.card, dpi(16f).toFloat())
+            setPadding(dpi(16f), dpi(4f), dpi(16f), dpi(4f))
+        }
+        root.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    /** Menambah baris ke kartu aktif; antar-baris diberi garis pemisah tipis. */
+    private fun row(v: View) {
+        val c = card ?: return
+        if (c.childCount > 0) c.addView(View(this).apply { setBackgroundColor(pal.divider) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(1f)))
+        c.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    private fun titleDesc(title: String, desc: String?): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(TextView(this@SettingsActivity).apply { text = title; textSize = 16f; setTextColor(pal.text) })
+        if (desc != null) addView(TextView(this@SettingsActivity).apply {
+            text = desc; textSize = 13f; setTextColor(pal.text2); setPadding(0, dpi(2f), 0, 0)
         })
     }
 
-    private fun text(t: String, size: Float = 14f): TextView {
-        val v = TextView(this).apply { text = t; textSize = size; setPadding(0, dpi(4f), 0, dpi(4f)) }
-        root.addView(v)
+    private fun text(t: String, size: Float = 14f, color: Int = pal.text2): TextView {
+        val v = TextView(this).apply { text = t; textSize = size; setTextColor(color); setPadding(0, dpi(12f), 0, dpi(12f)) }
+        row(v)
         return v
     }
 
-    private fun button(label: String, onClick: () -> Unit): Button {
-        val b = Button(this).apply { text = label; isAllCaps = false; setOnClickListener { onClick() } }
-        root.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    private fun button(label: String, primary: Boolean = false, danger: Boolean = false, onClick: () -> Unit): TextView {
+        val base = if (primary) pal.accent else withAlpha(pal.accent, 28)
+        val fg = if (primary) pal.onAccent else if (danger) pal.danger else pal.accent
+        val b = TextView(this).apply {
+            text = label
+            textSize = 15f
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(fg)
+            background = PanelUi.keyBg(this@SettingsActivity, base, if (primary) withAlpha(pal.accent, 200) else withAlpha(pal.accent, 60), dpi(12f).toFloat())
+            minimumHeight = dpi(48f)
+            setPadding(dpi(16f), 0, dpi(16f), 0)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+        val holder = LinearLayout(this).apply { setPadding(0, dpi(8f), 0, dpi(8f)) }
+        holder.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        row(holder)
         return b
     }
 
-    private fun switchRow(label: String, get: () -> Boolean, set: (Boolean) -> Unit) {
-        root.addView(Switch(this).apply {
-            text = label
-            textSize = 15f
+    private fun tint(): ColorStateList = ColorStateList(
+        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+        intArrayOf(pal.accent, withAlpha(pal.text2, 160))
+    )
+
+    private fun switchRow(label: String, desc: String?, get: () -> Boolean, set: (Boolean) -> Unit) {
+        val line = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dpi(12f), 0, dpi(12f))
+            minimumHeight = dpi(56f)
+        }
+        val sw = Switch(this).apply {
             isChecked = get()
-            setPadding(0, dpi(8f), 0, dpi(8f))
+            thumbTintList = tint()
+            trackTintList = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(withAlpha(pal.accent, 110), withAlpha(pal.text2, 70))
+            )
+            contentDescription = label
             setOnCheckedChangeListener { _, v -> set(v) }
-        })
+        }
+        line.addView(titleDesc(label, desc), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dpi(12f) })
+        line.addView(sw)
+        line.isClickable = true
+        line.setOnClickListener { sw.toggle() }
+        row(line)
     }
 
     private fun seekRow(label: String, min: Int, maxV: Int, unit: String, get: () -> Int, set: (Int) -> Unit) {
-        val title = TextView(this).apply { textSize = 15f; setPadding(0, dpi(8f), 0, 0) }
-        fun show(v: Int) { title.text = "$label: $v$unit" }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dpi(12f), 0, dpi(8f)) }
+        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val value = TextView(this).apply { textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(pal.accent) }
+        fun show(v: Int) { value.text = "$v$unit" }
         show(get())
-        root.addView(title)
-        root.addView(SeekBar(this).apply {
+        head.addView(TextView(this).apply { text = label; textSize = 16f; setTextColor(pal.text) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(value)
+        box.addView(head)
+        box.addView(SeekBar(this).apply {
             max = maxV - min
             progress = get() - min
+            progressTintList = ColorStateList.valueOf(pal.accent)
+            thumbTintList = ColorStateList.valueOf(pal.accent)
+            contentDescription = label
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
                     val v = p + min
@@ -127,43 +218,98 @@ class SettingsActivity : Activity() {
                 override fun onStartTrackingTouch(s: SeekBar) {}
                 override fun onStopTrackingTouch(s: SeekBar) {}
             })
-        })
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)))
+        row(box)
+    }
+
+    /** Pratinjau tema: latar, dua baris tombol, dan titik aksen; dipilih = garis tepi aksen. */
+    private inner class Swatch(private val index: Int) : View(this@SettingsActivity) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val r = RectF()
+        override fun onDraw(canvas: Canvas) {
+            val t = Themes.builtin(index) ?: Themes.resolve(prefs)
+            val d = resources.displayMetrics.density
+            val selected = prefs.themeIndex == index
+            r.set(2 * d, 2 * d, width - 2 * d, height - 2 * d)
+            p.style = Paint.Style.FILL; p.color = t.bg
+            canvas.drawRoundRect(r, 12 * d, 12 * d, p)
+            // tombol
+            for (row in 0..1) for (c in 0..3) {
+                val x = r.left + 8 * d + c * ((r.width() - 16 * d) / 4f)
+                val y = r.top + 10 * d + row * 14 * d
+                p.color = if (row == 1 && c == 3) t.accent else if (c == 0 && row == 1) t.keySpecial else t.key
+                canvas.drawRoundRect(x, y, x + (r.width() - 16 * d) / 4f - 3 * d, y + 10 * d, 3 * d, 3 * d, p)
+            }
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = if (selected) 3 * d else 1 * d
+            p.color = if (selected) pal.accent else pal.divider
+            canvas.drawRoundRect(r, 12 * d, 12 * d, p)
+        }
+    }
+
+    private fun refreshThemeUi() {
+        themeInfo.text = "Tema aktif: " + Themes.names[prefs.themeIndex.coerceIn(0, Themes.names.size - 1)]
+        for (i in 0 until swatchRow.childCount) swatchRow.getChildAt(i).findViewWithTag<View>("sw")?.invalidate()
+    }
+
+    private fun themePicker() {
+        swatchRow = LinearLayout(this)
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dpi(12f), 0, dpi(8f)) }
+        themeInfo = TextView(this).apply { textSize = 14f; setTextColor(pal.text2); setPadding(0, dpi(8f), 0, 0) }
+        for ((i, name) in Themes.names.withIndex()) {
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                isClickable = true
+                isFocusable = true
+                contentDescription = "Tema $name"
+                setOnClickListener { prefs.themeIndex = i; refreshThemeUi() }
+            }
+            cell.addView(Swatch(i).apply { tag = "sw" }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(58f)))
+            cell.addView(TextView(this).apply {
+                text = name; textSize = 12f; gravity = Gravity.CENTER; setTextColor(pal.text); maxLines = 1
+                setPadding(0, dpi(4f), 0, 0)
+            })
+            swatchRow.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(dpi(3f), 0, dpi(3f), 0)
+            })
+        }
+        grid.addView(swatchRow)
+        grid.addView(themeInfo)
+        row(grid)
+        refreshThemeUi()
     }
 
     private fun build() {
         root.addView(TextView(this).apply {
             text = "ShinKey"
-            textSize = 22f
+            textSize = 28f
             setTypeface(typeface, Typeface.BOLD)
+            setTextColor(pal.text)
+        })
+        root.addView(TextView(this).apply {
+            text = "Keyboard cepat, ringkas, dan privat."
+            textSize = 14f
+            setTextColor(pal.text2)
+            setPadding(0, dpi(2f), 0, 0)
         })
 
-        section("Aktivasi")
-        statusView = text(statusText())
-        button("1. Aktifkan keyboard") { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
+        section("Aktivasi", "Dua langkah agar ShinKey bisa dipakai di semua aplikasi.")
+        statusView = text(statusText(), 14f, pal.text)
+        button("1. Aktifkan keyboard", primary = true) { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
         button("2. Pilih keyboard") {
             (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
         }
-        text("Kolom uji (ketik di sini setelah keyboard dipilih):")
-        root.addView(EditText(this).apply { hint = "Coba ketik di sini" })
+        row(EditText(this).apply {
+            hint = "Kolom uji: ketik di sini setelah keyboard dipilih"
+            setTextColor(pal.text)
+            setHintTextColor(pal.text2)
+            minimumHeight = dpi(48f)
+        })
 
-        section("Tata letak")
-        switchRow("Keyboard terpisah (split) kiri dan kanan", { prefs.splitMode }, { prefs.splitMode = it })
-        switchRow("Split otomatis di tablet / layar lebar", { prefs.autoSplit }, { prefs.autoSplit = it })
-        seekRow("Lebar celah split", 4, 30, "%", { prefs.splitGap }, { prefs.splitGap = it })
-        switchRow("Tampilkan simbol kecil di tombol (tahan untuk mengetik simbol)", { prefs.hints }, { prefs.hints = it })
-        switchRow("Baris angka tambahan di atas", { prefs.numberRow }, { prefs.numberRow = it })
-        seekRow("Tinggi tombol", 40, 70, "dp", { prefs.keyHeight }, { prefs.keyHeight = it })
-        seekRow("Lama tekan untuk simbol", 200, 700, "ms", { prefs.longPressMs }, { prefs.longPressMs = it })
-
-        section("Tema")
-        themeInfo = text("Tema aktif: " + Themes.names[prefs.themeIndex.coerceIn(0, Themes.names.size - 1)])
-        for ((i, name) in Themes.names.withIndex()) {
-            button(name) {
-                prefs.themeIndex = i
-                themeInfo.text = "Tema aktif: $name"
-            }
-        }
-        text("Warna Custom (kode hex, contoh #14002E):")
+        section("Tema dan tampilan", "Pilih tema, atur warna sendiri, atau pakai foto latar.")
+        themePicker()
+        text("Warna Custom: isi kode hex lalu tekan Terapkan (contoh #14002E). Teks yang kontrasnya terlalu rendah dikoreksi otomatis agar tetap terbaca.", 13f)
         val bg = colorField("Latar", prefs.customBg)
         val key = colorField("Tombol", prefs.customKey)
         val txt = colorField("Teks", prefs.customText)
@@ -178,7 +324,7 @@ class SettingsActivity : Activity() {
                 prefs.customText = txt.text.toString().trim()
                 prefs.customAccent = acc.text.toString().trim()
                 prefs.themeIndex = 4
-                themeInfo.text = "Tema aktif: Custom"
+                refreshThemeUi()
             }
         }
         button("Pilih foto latar") {
@@ -187,35 +333,42 @@ class SettingsActivity : Activity() {
                 reqImage
             )
         }
-        button("Hapus foto latar") {
+        button("Hapus foto latar", danger = true) {
             prefs.useBgImage = false
             Themes.bgFile(this).delete()
         }
         seekRow("Gelapkan foto latar", 0, 90, "%", { prefs.bgDim }, { prefs.bgDim = it })
         seekRow("Kepekatan tombol", 10, 100, "%", { prefs.keyAlpha }, { prefs.keyAlpha = it })
 
-        section("Perilaku")
-        switchRow("Getar saat mengetik", { prefs.vibrate }, { prefs.vibrate = it })
-        switchRow("Huruf kapital otomatis", { prefs.autoCap }, { prefs.autoCap = it })
-        switchRow("Spasi dua kali menjadi titik", { prefs.doubleSpace }, { prefs.doubleSpace = it })
-        switchRow("Simpan riwayat clipboard", { prefs.clipboardOn }, { prefs.clipboardOn = it })
+        section("Tata letak")
+        switchRow("Keyboard terpisah (split)", "Bagi keyboard menjadi kiri dan kanan agar nyaman dengan dua ibu jari.", { prefs.splitMode }, { prefs.splitMode = it })
+        switchRow("Split otomatis di layar lebar", "Aktifkan split sendiri di tablet atau layar lebar.", { prefs.autoSplit }, { prefs.autoSplit = it })
+        seekRow("Lebar celah split", 4, 30, "%", { prefs.splitGap }, { prefs.splitGap = it })
+        switchRow("Simbol kecil di tombol", "Tahan tombol untuk mengetik simbol atau angka kecil di pojok kanan atas.", { prefs.hints }, { prefs.hints = it })
+        switchRow("Baris angka di atas", null, { prefs.numberRow }, { prefs.numberRow = it })
+        seekRow("Tinggi tombol", 40, 70, "dp", { prefs.keyHeight }, { prefs.keyHeight = it })
+        text("Di layar pendek atau mode landscape, tinggi tombol dikecilkan otomatis agar kolom teks tetap terlihat.", 13f)
 
-        section("Saran kata")
-        switchRow("Tampilkan saran kata", { prefs.wordSuggest }, { prefs.wordSuggest = it })
-        switchRow("Pelajari kata yang kamu ketik", { prefs.learnWords }, { prefs.learnWords = it })
-        switchRow("Ketik dengan geser (swipe typing)", { prefs.swipeTyping }, { prefs.swipeTyping = it })
-        text("Geser jari melewati huruf-huruf untuk menulis satu kata. Lintasan tidak disimpan. Nonaktif otomatis di kolom sandi, email, dan URL.", 13f)
-        switchRow("Koreksi otomatis (hati-hati, bisa dibatalkan dengan hapus)", { prefs.autoCorrect }, { prefs.autoCorrect = it })
-        text("Koreksi otomatis hanya memperbaiki salah ketik kecil pada kata yang ada di kamus bawaan. Kata yang tidak dikenal dibiarkan apa adanya.", 13f)
-        button("Hapus kata yang dipelajari") { words.clearAll(); Toast.makeText(this, "Dihapus", Toast.LENGTH_SHORT).show() }
+        section("Mengetik")
+        switchRow("Getar saat mengetik", null, { prefs.vibrate }, { prefs.vibrate = it })
+        switchRow("Huruf kapital otomatis", "Awal kalimat diketik dengan huruf besar.", { prefs.autoCap }, { prefs.autoCap = it })
+        switchRow("Spasi dua kali menjadi titik", null, { prefs.doubleSpace }, { prefs.doubleSpace = it })
+        seekRow("Lama tekan untuk simbol", 200, 700, "ms", { prefs.longPressMs }, { prefs.longPressMs = it })
+        switchRow("Ketik dengan geser (swipe)", "Geser jari melewati huruf untuk menulis satu kata. Lintasan tidak disimpan. Nonaktif otomatis di kolom sandi, email, dan URL.", { prefs.swipeTyping }, { prefs.swipeTyping = it })
 
-        section("Saran akun email (seperti Gmail)")
-        text("Ketik beberapa huruf awal, akun lengkap muncul di bar saran. Ketik nama@ untuk melengkapi domain. Tidak pernah dipelajari dari kolom sandi.", 13f)
-        switchRow("Aktifkan saran email", { prefs.emailSuggest }, { prefs.emailSuggest = it })
-        switchRow("Simpan otomatis email yang kamu ketik", { prefs.emailLearn }, { prefs.emailLearn = it })
-        switchRow("Tampilkan saran email di semua kolom teks", { prefs.emailEverywhere }, { prefs.emailEverywhere = it })
+        section("Saran dan koreksi")
+        switchRow("Tampilkan saran kata", "Bar saran menawarkan kata dan prediksi kata berikutnya.", { prefs.wordSuggest }, { prefs.wordSuggest = it })
+        switchRow("Pelajari kata yang kamu ketik", "Kata baru disimpan hanya di perangkat ini, tidak pernah dikirim ke mana pun.", { prefs.learnWords }, { prefs.learnWords = it })
+        switchRow("Koreksi otomatis", "Hanya memperbaiki salah ketik kecil pada kata yang dikenali. Tekan Hapus tepat setelahnya untuk membatalkan.", { prefs.autoCorrect }, { prefs.autoCorrect = it })
+        button("Hapus kata yang dipelajari", danger = true) { words.clearAll(); Toast.makeText(this, "Kata yang dipelajari dihapus", Toast.LENGTH_SHORT).show() }
+
+        section("Clipboard dan email")
+        switchRow("Riwayat clipboard", "Simpan teks yang kamu salin di perangkat agar bisa ditempel lagi.", { prefs.clipboardOn }, { prefs.clipboardOn = it })
+        switchRow("Saran email", "Ketik beberapa huruf awal, akun lengkap muncul di bar saran. Tidak pernah dipelajari dari kolom sandi.", { prefs.emailSuggest }, { prefs.emailSuggest = it })
+        switchRow("Simpan otomatis email yang diketik", null, { prefs.emailLearn }, { prefs.emailLearn = it })
+        switchRow("Saran email di semua kolom teks", "Jika mati, saran email hanya muncul di kolom email.", { prefs.emailEverywhere }, { prefs.emailEverywhere = it })
         emailBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(emailBox)
+        row(emailBox)
         button("Tambah email manual") { addEmailDialog() }
         button("Tambah dari akun di perangkat") {
             @Suppress("DEPRECATION")
@@ -226,14 +379,35 @@ class SettingsActivity : Activity() {
         }
         renderEmails()
 
-        section("Tentang")
-        text("Versi 0.3.0. Sumber dan lisensi kamus: lihat DATA_LICENSES.md di repository.", 13f)
+        section("Privasi dan tentang")
+        text("Semua data (kata yang dipelajari, clipboard, email) hanya disimpan di perangkat ini dan tidak ikut pencadangan otomatis. ShinKey tidak memakai telemetri dan tidak mengirim ketikan ke server. Terjemahan berjalan di perangkat; internet hanya dipakai sekali untuk mengunduh model bahasa.", 13f)
+        text("Versi 0.4.0. Sumber dan lisensi kamus: DATA_LICENSES.md di repository.", 13f)
     }
 
     private fun colorField(label: String, value: String): EditText {
-        val f = EditText(this).apply { hint = label; setText(value); setSingleLine() }
-        root.addView(TextView(this).apply { text = label; textSize = 13f })
-        root.addView(f)
+        val f = EditText(this).apply {
+            hint = label; setText(value); setSingleLine()
+            setTextColor(pal.text); setHintTextColor(pal.text2)
+            minimumHeight = dpi(48f)
+            contentDescription = "Kode warna $label"
+        }
+        val line = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val chip = View(this)
+        fun paintChip() {
+            val c = runCatching { Color.parseColor(f.text.toString().trim()) }.getOrNull()
+            chip.background = roundedBg(c ?: 0, dpi(8f).toFloat()).also { if (c == null) it.setStroke(dpi(2f), pal.danger) }
+        }
+        paintChip()
+        f.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) = paintChip()
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+        })
+        line.addView(TextView(this).apply { text = label; textSize = 14f; setTextColor(pal.text) },
+            LinearLayout.LayoutParams(dpi(64f), ViewGroup.LayoutParams.WRAP_CONTENT))
+        line.addView(f, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        line.addView(chip, LinearLayout.LayoutParams(dpi(32f), dpi(32f)).apply { leftMargin = dpi(8f) })
+        row(line)
         return f
     }
 
@@ -241,18 +415,22 @@ class SettingsActivity : Activity() {
         emailBox.removeAllViews()
         val list = emails.all()
         if (list.isEmpty()) {
-            emailBox.addView(TextView(this).apply { text = "Belum ada email tersimpan."; textSize = 13f })
+            emailBox.addView(TextView(this).apply { text = "Belum ada email tersimpan."; textSize = 13f; setTextColor(pal.text2); setPadding(0, dpi(12f), 0, dpi(12f)) })
             return
         }
         for (e in list) {
-            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-            row.addView(TextView(this).apply { text = e.address; textSize = 15f },
+            val line = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; minimumHeight = dpi(48f) }
+            line.addView(TextView(this).apply { text = e.address; textSize = 15f; setTextColor(pal.text) },
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(Button(this).apply {
-                text = "Hapus"; isAllCaps = false
+            line.addView(TextView(this).apply {
+                text = "Hapus"; textSize = 14f; setTextColor(pal.danger); gravity = Gravity.CENTER
+                setTypeface(typeface, Typeface.BOLD)
+                minimumHeight = dpi(44f); minimumWidth = dpi(56f)
+                isClickable = true
+                contentDescription = "Hapus ${e.address}"
                 setOnClickListener { emails.remove(e.address); renderEmails() }
             })
-            emailBox.addView(row)
+            emailBox.addView(line)
         }
     }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
@@ -53,7 +54,7 @@ class KeyboardView(context: Context) : View(context) {
 
     private class KeyRect(val key: Key, val r: RectF)
 
-    private var layout: Layout = Layouts.letters(FieldKind.NORMAL, false, "\u23CE")
+    private var layout: Layout = Layouts.letters(FieldKind.NORMAL, false, Icon.ENTER)
     private var theme: KbTheme = Themes.resolve(com.shinvonreinhaver.keyboard.data.Prefs(context))
     private var split = false
     private var gapPercent = 12
@@ -64,6 +65,8 @@ class KeyboardView(context: Context) : View(context) {
     private var lettersLayer = true
     private var spaceLabel = ""
 
+    init { contentDescription = "Keyboard ShinKey" }
+
     private val rects = ArrayList<KeyRect>()
     private val presses = SparseArray<Press>()
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -73,6 +76,9 @@ class KeyboardView(context: Context) : View(context) {
     private fun sp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics)
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val iconPainter = IconPainter()
+    private val faceRect = RectF()
+    private val lipRect = RectF()
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.RIGHT }
 
@@ -197,52 +203,83 @@ class KeyboardView(context: Context) : View(context) {
 
     // ---------- gambar ----------
 
-    private fun withAlpha(color: Int, pct: Int): Int =
-        Color.argb((pct.coerceIn(0, 100) * 255) / 100, Color.red(color), Color.green(color), Color.blue(color))
+    private fun isKeyPressed(kr: KeyRect): Boolean {
+        for (i in 0 until presses.size()) {
+            val p = presses.valueAt(i)
+            if (p.kr === kr && !p.swipeMode) return true
+        }
+        return false
+    }
+
+    /** Pusat vertikal teks berdasarkan metrik font (lebih tepat daripada tebakan tinggi/3). */
+    private fun baseline(paint: Paint, cy: Float): Float {
+        val fm = paint.fontMetrics
+        return cy - (fm.ascent + fm.descent) / 2f
+    }
 
     override fun onDraw(canvas: Canvas) {
-        val pressedRects = HashSet<KeyRect>()
-        for (i in 0 until presses.size()) if (!presses.valueAt(i).swipeMode) pressedRects += presses.valueAt(i).kr
-
+        val radius = dp(9f)
+        val lip = dp(1.6f)
         for (kr in rects) {
             val k = kr.key
-            val rr = RectF(kr.r)
-            rr.inset(dp(2.5f), dp(3f))
-            val pressed = pressedRects.contains(kr)
+            faceRect.set(kr.r)
+            faceRect.inset(dp(2.5f), dp(3.5f))
+            val pressed = isKeyPressed(kr)
+            val shiftActive = k.type == KeyType.SHIFT && shiftState > 0
 
             var base = when {
                 k.type == KeyType.ENTER -> theme.accent
-                k.type == KeyType.SHIFT && shiftState > 0 -> Themes.mix(theme.keySpecial, theme.accent, 0.6f)
+                shiftActive -> Themes.mix(theme.keySpecial, theme.accent, 0.6f)
                 k.special -> theme.keySpecial
                 else -> theme.key
             }
             if (pressed) base = Themes.mix(base, theme.accent, 0.55f)
-            fill.color = if (k.type == KeyType.ENTER || pressed) base else withAlpha(base, keyAlphaPct)
-            canvas.drawRoundRect(rr, dp(8f), dp(8f), fill)
+            val faceColor = if (k.type == KeyType.ENTER || pressed) base else withAlphaPct(base, keyAlphaPct)
 
-            val textColor = if (k.type == KeyType.ENTER) Themes.onColor(theme.accent) else theme.text
-            labelPaint.color = textColor
+            // elevasi tipis: bibir gelap di bawah tombol; saat ditekan tombol turun sedikit
+            if (!pressed) {
+                lipRect.set(faceRect.left, faceRect.top + lip, faceRect.right, faceRect.bottom + lip)
+                fill.color = withAlphaPct(Themes.shade(base, 0.35f), minOf(keyAlphaPct + 10, 100))
+                canvas.drawRoundRect(lipRect, radius, radius, fill)
+            } else {
+                faceRect.offset(0f, lip * 0.6f)
+            }
+            fill.color = faceColor
+            canvas.drawRoundRect(faceRect, radius, radius, fill)
 
-            when (k.type) {
-                KeyType.SPACE -> {
-                    labelPaint.textSize = sp(13f)
-                    labelPaint.color = theme.hint
-                    canvas.drawText(spaceLabel, rr.centerX(), rr.centerY() + sp(13f) / 3f, labelPaint)
-                }
-                else -> {
-                    val shifted = lettersLayer && shiftState > 0 && k.type == KeyType.CHAR
-                    val text = if (shifted) k.label.uppercase() else k.label
-                    val big = k.type == KeyType.CHAR && text.length == 1
-                    labelPaint.textSize = if (big) sp(21f) else sp(15f)
-                    val label = if (k.type == KeyType.SHIFT && shiftState == 2) "\u21EA" else text
-                    canvas.drawText(label, rr.centerX(), rr.centerY() + labelPaint.textSize / 3f, labelPaint)
-                }
+            val fg = when {
+                k.type == KeyType.ENTER -> Themes.onColor(theme.accent)
+                shiftActive || pressed -> Themes.onColor(base)
+                else -> theme.text
+            }
+            val cx = faceRect.centerX()
+            val cy = faceRect.centerY()
+            val maxH = faceRect.height()
+
+            if (k.icon != null) {
+                val ic = if (k.type == KeyType.SHIFT && shiftState == 2) Icon.CAPS else k.icon
+                val size = minOf(dp(24f), minOf(faceRect.width(), maxH) * 0.62f)
+                iconPainter.draw(canvas, ic, cx, cy, size, fg, filled = k.type == KeyType.SHIFT && shiftState == 1)
+            } else if (k.type == KeyType.SPACE) {
+                labelPaint.typeface = Typeface.DEFAULT
+                labelPaint.color = theme.hint
+                labelPaint.textSize = minOf(sp(12f), maxH * 0.3f)
+                canvas.drawText(spaceLabel, cx, baseline(labelPaint, cy), labelPaint)
+            } else {
+                val shifted = lettersLayer && shiftState > 0 && k.type == KeyType.CHAR
+                val text = if (shifted) k.label.uppercase() else k.label
+                val single = k.type == KeyType.CHAR && text.codePointCount(0, text.length) == 1
+                labelPaint.typeface = if (single) Typeface.DEFAULT else Typeface.DEFAULT_BOLD
+                labelPaint.color = fg
+                // ukuran dibatasi tinggi tombol supaya tidak terpotong saat font sistem diperbesar
+                labelPaint.textSize = if (single) minOf(sp(22f), maxH * 0.48f) else minOf(sp(14f), maxH * 0.34f)
+                canvas.drawText(text, cx, baseline(labelPaint, cy), labelPaint)
             }
 
             if (showHints && lettersLayer && k.hint != null && k.type == KeyType.CHAR) {
                 hintPaint.color = theme.hint
-                hintPaint.textSize = sp(10f)
-                canvas.drawText(k.hint, rr.right - dp(5f), rr.top + dp(13f), hintPaint)
+                hintPaint.textSize = minOf(sp(10f), dp(11f), maxH * 0.22f)
+                canvas.drawText(k.hint, faceRect.right - dp(4.5f), faceRect.top + dp(12f), hintPaint)
             }
         }
         drawTrail(canvas)
@@ -254,10 +291,10 @@ class KeyboardView(context: Context) : View(context) {
         trailPath.rewind()
         trailPath.moveTo(tracker.x(0), tracker.y(0))
         for (i in 1 until tracker.pointCount) trailPath.lineTo(tracker.x(i), tracker.y(i))
-        trailPaint.color = withAlpha(theme.accent, 70)
+        trailPaint.color = withAlphaPct(theme.accent, 27)
         trailPaint.strokeWidth = dp(9f)
         canvas.drawPath(trailPath, trailPaint)
-        trailPaint.color = withAlpha(theme.accent, 200)
+        trailPaint.color = withAlphaPct(theme.accent, 80)
         trailPaint.strokeWidth = dp(3.5f)
         canvas.drawPath(trailPath, trailPaint)
     }
@@ -288,9 +325,24 @@ class KeyboardView(context: Context) : View(context) {
         }
     }
 
+    /**
+     * Tombol di titik (x, y). Sentuhan di tepi kiri/kanan baris (mis. indent baris kedua atau pinggir layar)
+     * dipetakan ke tombol terluar baris itu, supaya tidak ada area mati; celah split tengah tetap tidak aktif.
+     */
     private fun findKey(x: Float, y: Float): KeyRect? {
         val yy = y.coerceIn(vPad() + 1f, height - vPad() - 1f)
-        return rects.firstOrNull { it.r.contains(x, yy) }
+        var leftmost: KeyRect? = null
+        var rightmost: KeyRect? = null
+        for (kr in rects) {
+            if (kr.r.contains(x, yy)) return kr
+            if (yy >= kr.r.top && yy <= kr.r.bottom) {
+                if (leftmost == null || kr.r.left < leftmost.r.left) leftmost = kr
+                if (rightmost == null || kr.r.right > rightmost.r.right) rightmost = kr
+            }
+        }
+        if (leftmost != null && x < leftmost.r.left) return leftmost
+        if (rightmost != null && x > rightmost.r.right) return rightmost
+        return null
     }
 
     private fun down(id: Int, x: Float, y: Float) {
@@ -330,6 +382,7 @@ class KeyboardView(context: Context) : View(context) {
                 return
             }
         }
+        if (!p.longFired && findKey(x, y) !== p.kr) uiHandler.removeCallbacks(p.longPress)  // jari keluar dari tombol
         if (p.kr.key.type != KeyType.SPACE) return
         val step = dp(18f)
         val dx = x - p.downX
