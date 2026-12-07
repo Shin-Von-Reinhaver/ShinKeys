@@ -203,6 +203,8 @@ class SettingsActivity : Activity() {
         section("Saran kata")
         switchRow("Tampilkan saran kata", { prefs.wordSuggest }, { prefs.wordSuggest = it })
         switchRow("Pelajari kata yang kamu ketik", { prefs.learnWords }, { prefs.learnWords = it })
+        switchRow("Ketik dengan geser (swipe typing)", { prefs.swipeTyping }, { prefs.swipeTyping = it })
+        text("Geser jari melewati huruf-huruf untuk menulis satu kata. Lintasan tidak disimpan. Nonaktif otomatis di kolom sandi, email, dan URL.", 13f)
         switchRow("Koreksi otomatis (hati-hati, bisa dibatalkan dengan hapus)", { prefs.autoCorrect }, { prefs.autoCorrect = it })
         text("Koreksi otomatis hanya memperbaiki salah ketik kecil pada kata yang ada di kamus bawaan. Kata yang tidak dikenal dibiarkan apa adanya.", 13f)
         button("Hapus kata yang dipelajari") { words.clearAll(); Toast.makeText(this, "Dihapus", Toast.LENGTH_SHORT).show() }
@@ -225,7 +227,7 @@ class SettingsActivity : Activity() {
         renderEmails()
 
         section("Tentang")
-        text("Versi 0.2.0. Fitur berikutnya: kamus lengkap, swipe typing, input suara, dan lainnya.", 13f)
+        text("Versi 0.3.0. Sumber dan lisensi kamus: lihat DATA_LICENSES.md di repository.", 13f)
     }
 
     private fun colorField(label: String, value: String): EditText {

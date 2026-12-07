@@ -16,6 +16,8 @@ import com.shinvonreinhaver.keyboard.layout.KeyType
 import com.shinvonreinhaver.keyboard.layout.Layout
 import com.shinvonreinhaver.keyboard.layout.Layouts
 import com.shinvonreinhaver.keyboard.layout.FieldKind
+import com.shinvonreinhaver.keyboard.swipe.SwipeKey
+import com.shinvonreinhaver.keyboard.swipe.SwipeTracker
 import com.shinvonreinhaver.keyboard.theme.KbTheme
 import com.shinvonreinhaver.keyboard.theme.Themes
 import kotlin.math.abs
@@ -30,9 +32,24 @@ class KeyboardView(context: Context) : View(context) {
         fun onKeyDown(key: Key)
         fun onKey(key: Key, viaHint: Boolean)
         fun onSpaceSwipe(steps: Int)
+        /** Swipe typing selesai: [path] = x0,y0,x1,y1,... dalam piksel view; [keys] = posisi tombol huruf aktual. */
+        fun onSwipe(path: FloatArray, keys: List<SwipeKey>)
     }
 
     var listener: Listener? = null
+
+    /** Diatur service: false di kolom sandi/email/URL, layer simbol, atau bila swipe dimatikan di pengaturan. */
+    var swipeEnabled = false
+        set(v) { field = v; if (!v) { tracker.reset(); swipePointer = -1; invalidate() } }
+
+    private val tracker = SwipeTracker(minDistance = 40f)
+    private var swipePointer = -1
+    private val trailPath = android.graphics.Path()
+    private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
 
     private class KeyRect(val key: Key, val r: RectF)
 
@@ -148,7 +165,23 @@ class KeyboardView(context: Context) : View(context) {
                 }
             }
         }
+        updateSwipeThreshold()
     }
+
+    private fun isLetterKey(k: Key) = k.type == KeyType.CHAR && k.label.length == 1 && k.label[0] in 'a'..'z'
+
+    private fun updateSwipeThreshold() {
+        val ws = rects.filter { isLetterKey(it.key) }.map { it.r.width() }.sorted()
+        if (ws.isNotEmpty()) tracker.minDistance = ws[ws.size / 2] * 0.9f
+    }
+
+    /** Posisi tombol huruf yang sedang tampil (dipakai decoder swipe; mengikuti split/landscape/ukuran). */
+    private fun swipeKeys(): List<SwipeKey> = rects.filter { isLetterKey(it.key) }.map {
+        SwipeKey(it.key.label[0], it.r.centerX(), it.r.centerY(), it.r.width(), it.r.height())
+    }
+
+    private fun letterAt(x: Float, y: Float): Char? =
+        findKey(x, y)?.key?.takeIf { isLetterKey(it) }?.label?.get(0)
 
     private fun placeGroup(keys: List<Key>, startX: Float, width: Float, top: Float, bottom: Float) {
         val total = keys.sumOf { it.weight.toDouble() }.toFloat()
@@ -169,7 +202,7 @@ class KeyboardView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         val pressedRects = HashSet<KeyRect>()
-        for (i in 0 until presses.size()) pressedRects += presses.valueAt(i).kr
+        for (i in 0 until presses.size()) if (!presses.valueAt(i).swipeMode) pressedRects += presses.valueAt(i).kr
 
         for (kr in rects) {
             val k = kr.key
@@ -212,6 +245,21 @@ class KeyboardView(context: Context) : View(context) {
                 canvas.drawText(k.hint, rr.right - dp(5f), rr.top + dp(13f), hintPaint)
             }
         }
+        drawTrail(canvas)
+    }
+
+    /** Jejak swipe ringan; hanya selama gesture dan hilang saat jari diangkat. */
+    private fun drawTrail(canvas: Canvas) {
+        if (swipePointer < 0 || !tracker.isSwipe || tracker.pointCount < 2) return
+        trailPath.rewind()
+        trailPath.moveTo(tracker.x(0), tracker.y(0))
+        for (i in 1 until tracker.pointCount) trailPath.lineTo(tracker.x(i), tracker.y(i))
+        trailPaint.color = withAlpha(theme.accent, 70)
+        trailPaint.strokeWidth = dp(9f)
+        canvas.drawPath(trailPath, trailPaint)
+        trailPaint.color = withAlpha(theme.accent, 200)
+        trailPaint.strokeWidth = dp(3.5f)
+        canvas.drawPath(trailPath, trailPaint)
     }
 
     // ---------- sentuhan ----------
@@ -219,6 +267,7 @@ class KeyboardView(context: Context) : View(context) {
     private inner class Press(val kr: KeyRect, val downX: Float) {
         var longFired = false
         var swiped = false
+        var swipeMode = false
         var lastSteps = 0
         val longPress = Runnable {
             longFired = true
@@ -248,6 +297,10 @@ class KeyboardView(context: Context) : View(context) {
         val kr = findKey(x, y) ?: return
         val p = Press(kr, x)
         presses.put(id, p)
+        if (swipeEnabled && lettersLayer && swipePointer == -1 && isLetterKey(kr.key)) {
+            swipePointer = id
+            tracker.start(x, y, kr.key.label[0])
+        }
         listener?.onKeyDown(kr.key)
         when (kr.key.type) {
             KeyType.BACKSPACE -> {
@@ -264,8 +317,19 @@ class KeyboardView(context: Context) : View(context) {
         invalidate()
     }
 
-    private fun move(id: Int, x: Float) {
+    private fun move(id: Int, x: Float, y: Float) {
         val p = presses.get(id) ?: return
+        if (id == swipePointer) {
+            if (p.longFired) tracker.cancel()   // long-press hint sudah aktif: bukan swipe
+            if (tracker.move(x, y, letterAt(x, y))) {
+                p.swipeMode = true
+                p.cancel()                      // batalkan long-press yang tertunda
+            }
+            if (p.swipeMode) {
+                invalidate()
+                return
+            }
+        }
         if (p.kr.key.type != KeyType.SPACE) return
         val step = dp(18f)
         val dx = x - p.downX
@@ -283,6 +347,17 @@ class KeyboardView(context: Context) : View(context) {
         val p = presses.get(id) ?: return
         p.cancel()
         presses.remove(id)
+        if (id == swipePointer) {
+            swipePointer = -1
+            if (p.swipeMode) {
+                val path = tracker.path()
+                tracker.reset()
+                invalidate()
+                if (path != null) listener?.onSwipe(path, swipeKeys())
+                return
+            }
+            tracker.reset()
+        }
         if (!p.longFired && !p.swiped) listener?.onKey(p.kr.key, false)
         invalidate()
     }
@@ -290,6 +365,8 @@ class KeyboardView(context: Context) : View(context) {
     private fun cancelAll() {
         for (i in 0 until presses.size()) presses.valueAt(i).cancel()
         presses.clear()
+        tracker.reset()
+        swipePointer = -1
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -299,7 +376,7 @@ class KeyboardView(context: Context) : View(context) {
                 down(e.getPointerId(i), e.getX(i), e.getY(i))
             }
             MotionEvent.ACTION_MOVE -> {
-                for (i in 0 until e.pointerCount) move(e.getPointerId(i), e.getX(i))
+                for (i in 0 until e.pointerCount) move(e.getPointerId(i), e.getX(i), e.getY(i))
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> up(e.getPointerId(e.actionIndex))
             MotionEvent.ACTION_CANCEL -> {

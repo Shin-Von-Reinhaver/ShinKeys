@@ -52,6 +52,7 @@ class Prefs(context: Context) {
     var wordSuggest by boolPref("word_suggest", true)
     var learnWords by boolPref("learn_words", true)
     var autoCorrect by boolPref("auto_correct", true)
+    var swipeTyping by boolPref("swipe_typing", true)
     var emailSuggest by boolPref("email_suggest", true)
     var emailLearn by boolPref("email_learn", true)
     var emailEverywhere by boolPref("email_everywhere", false)

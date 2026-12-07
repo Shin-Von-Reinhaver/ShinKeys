@@ -4,6 +4,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.inputmethodservice.InputMethodService
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
 import android.view.Gravity
@@ -28,10 +30,10 @@ import com.shinvonreinhaver.keyboard.layout.KeyType
 import com.shinvonreinhaver.keyboard.layout.Layer
 import com.shinvonreinhaver.keyboard.layout.Layouts
 import com.shinvonreinhaver.keyboard.settings.SettingsActivity
-import com.shinvonreinhaver.keyboard.suggest.AutoCorrector
+import com.shinvonreinhaver.keyboard.lexicon.LanguageData
 import com.shinvonreinhaver.keyboard.suggest.EmailSuggester
 import com.shinvonreinhaver.keyboard.suggest.Suggestion
-import com.shinvonreinhaver.keyboard.suggest.WordSuggester
+import com.shinvonreinhaver.keyboard.swipe.SwipeKey
 import com.shinvonreinhaver.keyboard.theme.BackgroundDrawable
 import com.shinvonreinhaver.keyboard.theme.KbTheme
 import com.shinvonreinhaver.keyboard.theme.Themes
@@ -41,6 +43,8 @@ import com.shinvonreinhaver.keyboard.view.EmojiPanelView
 import com.shinvonreinhaver.keyboard.view.KeyboardView
 import com.shinvonreinhaver.keyboard.view.TranslatePanelView
 import com.shinvonreinhaver.keyboard.view.dpi
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 class KeyboardService : InputMethodService(), KeyboardView.Listener,
     EditPanelView.Host, EmojiPanelView.Host, ClipboardPanelView.Host, TranslatePanelView.Host {
@@ -50,8 +54,17 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     private lateinit var words: WordStore
     private lateinit var clips: ClipboardStore
     private val emailSuggester = EmailSuggester()
-    private val wordSuggesters = HashMap<String, WordSuggester>()
-    private val correctors = HashMap<String, AutoCorrector>()
+
+    // Model bahasa (kamus + bigram) dimuat dari aset di thread latar; sampai siap, saran/koreksi/swipe nonaktif.
+    private val models = ConcurrentHashMap<String, LanguageData>()
+    private val loading = HashSet<String>()
+    private val failed = HashSet<String>()
+    private val worker = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var swipeSeq = 0
+
+    /** Teks hasil swipe terakhir (untuk hapus satu kali = hapus seluruh kata). */
+    private var lastSwipe: String? = null
 
     /** Koreksi terakhir, untuk dibatalkan dengan satu kali hapus. */
     private class Undo(val original: String, val corrected: String, val trailing: String)
@@ -97,12 +110,14 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         clips = ClipboardStore(this)
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
             .addPrimaryClipChangedListener(clipListener)
+        ensureLoaded(prefs.lang)
     }
 
     override fun onDestroy() {
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
             .removePrimaryClipChangedListener(clipListener)
         words.flush()
+        worker.shutdown()
         super.onDestroy()
     }
 
@@ -196,6 +211,8 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         theme = Themes.resolve(prefs)
         r.background = BackgroundDrawable(theme.bg, Themes.loadBackground(this, prefs), prefs.bgDim)
 
+        kv.swipeEnabled = prefs.swipeTyping && !sensitive && fieldKind == FieldKind.NORMAL && layer == Layer.LETTERS
+        ensureLoaded(prefs.lang)
         val rows = if (prefs.numberRow) 5 else 4
         container?.layoutParams?.height = (rows * prefs.keyHeight + 8).let { dpi(it.toFloat()) }
         container?.requestLayout()
@@ -287,7 +304,8 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
 
     override fun onKey(key: Key, viaHint: Boolean) {
         val ic = currentInputConnection ?: return
-        if (key.type != KeyType.BACKSPACE) lastCorrection = null
+        swipeSeq++
+        if (key.type != KeyType.BACKSPACE) { lastCorrection = null; lastSwipe = null }
         when (key.type) {
             KeyType.CHAR -> {
                 val text = if (viaHint) (key.hint ?: return)
@@ -356,6 +374,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     }
 
     private fun backspace(ic: InputConnection) {
+        if (undoSwipe(ic)) return
         if (undoCorrection(ic)) return
         val sel = ic.getSelectedText(0)
         if (!sel.isNullOrEmpty()) {
@@ -400,13 +419,25 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
 
     // ---------- koreksi otomatis ----------
 
-    private fun corrector(): AutoCorrector = correctors.getOrPut(prefs.lang) {
-        val list = try {
-            assets.open("words_${prefs.lang}.txt").bufferedReader().readLines().map { it.trim() }.filter { it.isNotEmpty() }
-        } catch (_: Exception) {
-            emptyList()
+    /** Model bahasa aktif, atau null bila belum selesai dimuat (pemuatan dimulai bila belum berjalan). */
+    private fun data(): LanguageData? = models[prefs.lang] ?: run { ensureLoaded(prefs.lang); null }
+
+    private fun ensureLoaded(lang: String) {
+        if (models.containsKey(lang) || lang in failed || !loading.add(lang)) return
+        worker.execute {
+            try {
+                fun lines(name: String): Sequence<String> =
+                    assets.open(name).bufferedReader().readLines().asSequence()
+                models[lang] = LanguageData.fromLines(lang, lines("lexicon_$lang.txt"), lines("bigram_$lang.txt"))
+            } catch (e: Exception) {
+                android.util.Log.w("ShinKey", "Gagal memuat model bahasa $lang", e)
+                mainHandler.post { failed.add(lang) }
+            }
+            mainHandler.post {
+                loading.remove(lang)
+                updateSuggestions()
+            }
         }
-        AutoCorrector(list)
     }
 
     /** Dipanggil sebelum spasi/tanda baca/enter diketik. Mengganti kata terakhir hanya bila yakin. */
@@ -419,7 +450,10 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         val word = wordRegex.find(before)?.value ?: return
         // hanya jika kata berdiri sendiri (bukan bagian email, URL, atau angka)
         if (token != word) return
-        val fixed = corrector().correct(word, words.get(prefs.lang)) ?: return
+        val d = data() ?: return
+        // huruf kapital di tengah kalimat dianggap nama: tidak dikoreksi
+        val sentenceStart = previousWord(before, word.length) == "<s>"
+        val fixed = d.corrector.correct(word, words.get(prefs.lang), allowCapitalized = sentenceStart) ?: return
         ic.beginBatchEdit()
         ic.deleteSurroundingText(word.length, 0)
         ic.commitText(fixed, 1)
@@ -443,15 +477,78 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         return true
     }
 
+    // ---------- swipe typing ----------
+
+    override fun onSwipe(path: FloatArray, keys: List<SwipeKey>) {
+        val d = data() ?: return
+        val ic = currentInputConnection ?: return
+        if (sensitive || fieldKind != FieldKind.NORMAL || !prefs.swipeTyping) return
+        val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: ""
+        val prev = previousWord(before, 0)
+        val learned = HashMap(words.get(prefs.lang))   // salinan: decoding berjalan di thread latar
+        val seq = ++swipeSeq
+        val shiftNow = shift
+        worker.execute {
+            val found = try {
+                d.decoder.decode(path, keys, prev, learned, 3).map { it.word }
+            } catch (e: Exception) {
+                emptyList()
+            }
+            mainHandler.post { if (seq == swipeSeq) commitSwipe(found, shiftNow) }
+        }
+    }
+
+    private fun commitSwipe(found: List<String>, shiftState: Int) {
+        if (found.isEmpty()) return
+        val ic = currentInputConnection ?: return
+        fun cased(w: String) = when (shiftState) {
+            2 -> w.uppercase()
+            1 -> w.replaceFirstChar { it.uppercase() }
+            else -> w
+        }
+        learnLastToken(ic)
+        lastCorrection = null
+        val tail = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+        val lead = if (tail.isNotEmpty() && (tail.last().isLetterOrDigit() || tail.last() in ",.;:!?")) " " else ""
+        val best = cased(found[0])
+        val text = "$lead$best "
+        ic.commitText(text, 1)                       // tepat satu kali
+        lastSwipe = text
+        if (shift == 1) { shift = 0; keyboardView?.setShiftState(0) }
+        autoCap()
+        // kandidat alternatif di bar saran; memilihnya mengganti kata hasil swipe
+        suggestions = found.map { Suggestion(cased(it), best.length + 1, true, false) }
+        val sb = suggestionBar ?: return
+        for (i in 0 until sb.childCount) (sb.getChildAt(i) as TextView).text = suggestions.getOrNull(i)?.text ?: ""
+    }
+
+    /** Hapus tepat setelah swipe menghapus seluruh kata hasil swipe. */
+    private fun undoSwipe(ic: InputConnection): Boolean {
+        val s = lastSwipe ?: return false
+        lastSwipe = null
+        val before = ic.getTextBeforeCursor(s.length, 0)?.toString()
+        if (before != s) return false
+        ic.deleteSurroundingText(s.length, 0)
+        autoCap()
+        updateSuggestions()
+        return true
+    }
+
     // ---------- saran ----------
 
-    private fun wordSuggester(): WordSuggester = wordSuggesters.getOrPut(prefs.lang) {
-        val list = try {
-            assets.open("words_${prefs.lang}.txt").bufferedReader().readLines().map { it.trim() }.filter { it.isNotEmpty() }
-        } catch (_: Exception) {
-            emptyList()
-        }
-        WordSuggester(list)
+    /**
+     * Kata sebelum kata yang sedang diketik, sebagai konteks bigram. "<s>" = awal kalimat/baris;
+     * null bila tidak ada konteks yang bisa dipakai (mis. setelah koma atau di tengah token).
+     */
+    private fun previousWord(before: String, currentWordLen: Int): String? {
+        val head = before.substring(0, before.length - currentWordLen)
+        if (currentWordLen > 0 && head.isNotEmpty() && !head.last().isWhitespace()) return null
+        val t = head.trimEnd(' ', '\t')
+        if (t.isEmpty() || t.endsWith('\n')) return "<s>"
+        val last = t.last()
+        if (last == '.' || last == '!' || last == '?') return "<s>"
+        if (!last.isLetter()) return null
+        return wordRegex.find(t)?.value?.lowercase()
     }
 
     private val wordRegex = Regex("[\\p{L}']+$")
@@ -477,8 +574,10 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
             if (out.size < 3 && prefs.wordSuggest && fieldKind == FieldKind.NORMAL && !token.contains('@')) {
                 val needSpaceFirst = word.isEmpty() && before.isNotEmpty() && !before.last().isWhitespace()
                 if (!needSpaceFirst) {
-                    wordSuggester().suggest(word, words.get(prefs.lang), 3 - out.size).forEach {
-                        out += Suggestion(it, word.length, true, false)
+                    val prev = previousWord(before, word.length)
+                    data()?.suggester?.suggest(word, words.get(prefs.lang), 3 - out.size, prev)?.forEach {
+                        val text = if (word.isEmpty() && prev == "<s>") it.replaceFirstChar { c -> c.uppercase() } else it
+                        out += Suggestion(text, word.length, true, false)
                     }
                 }
             }
