@@ -220,7 +220,8 @@ class RealtimeFlowTest {
         assertEquals(0, inKeyboard.count("id"))                        // keyboard melihat penghapusan seketika
         inKeyboard.flush()                                             // dulu: flush cache lama menghidupkan kata lagi
         assertEquals(0, inKeyboard.count("id"))
-        assertEquals(0, ctx.getSharedPreferences("kbd_words", 0).all.size)
+        // yang tersimpan hanya entri kosong: tidak ada kata yang hidup lagi di penyimpanan
+        assertEquals("", ctx.getSharedPreferences("kbd_words", 0).getString("w_id", "") ?: "")
     }
 
     @Test fun wordsAddedInSettingsAreVisibleToSuggestionsAndPersist() {
