@@ -28,6 +28,13 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    testOptions {
+        unitTests {
+            // Robolectric memerlukan sumber daya aplikasi untuk menjalankan tes alur pengaturan yang memakai Context asli
+            isIncludeAndroidResources = true
+        }
+    }
 }
 
 dependencies {
@@ -35,4 +42,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // implementasi JVM org.json: android.jar di tes unit hanya berisi stub, padahal SettingsBackup memakai org.json
     testImplementation("org.json:json:20240303")
+    // Menguji alur nyata SharedPreferences -> pemantau (realtime) dan cache latar dengan Context Android sungguhan
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }
