@@ -15,6 +15,8 @@ object SettingsBackup {
         K.NUMBER_ROW to Kind.BOOL, K.KEY_HEIGHT to Kind.INT, K.LONG_PRESS_MS to Kind.INT,
         K.KB_WIDTH_PCT to Kind.INT, K.KB_ALIGN to Kind.INT, K.BOTTOM_OFFSET to Kind.INT, K.FONT_SCALE to Kind.INT,
         K.KEY_CORNER to Kind.INT, K.KEY_GAP_H to Kind.INT, K.KEY_GAP_V to Kind.INT, K.KEY_LIP to Kind.BOOL,
+        K.KEY_POPUP to Kind.BOOL, K.VIBRATE_MS to Kind.INT, K.KEY_SOUND to Kind.BOOL, K.KEY_VOLUME to Kind.INT,
+        K.TOOLBAR_HIDDEN to Kind.STR,
         K.VIBRATE to Kind.BOOL, K.AUTO_CAP to Kind.BOOL, K.DOUBLE_SPACE to Kind.BOOL, K.CLIPBOARD_ON to Kind.BOOL,
         K.LANG to Kind.STR, K.TR_SOURCE to Kind.STR, K.TR_TARGET to Kind.STR,
         K.WORD_SUGGEST to Kind.BOOL, K.LEARN_WORDS to Kind.BOOL, K.AUTO_CORRECT to Kind.BOOL,
@@ -33,9 +35,12 @@ object SettingsBackup {
 
     private val colorRegex = Regex("^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$")
 
+    private val toolbarRegex = Regex("^[a-z,]{0,120}$")
+
     private fun validString(key: String, v: String): Boolean = when (key) {
         K.LANG -> v == "id" || v == "en"
         K.CUSTOM_BG, K.CUSTOM_KEY, K.CUSTOM_TEXT, K.CUSTOM_ACCENT -> colorRegex.matches(v)
+        K.TOOLBAR_HIDDEN -> toolbarRegex.matches(v)
         else -> v.length in 1..12
     }
 

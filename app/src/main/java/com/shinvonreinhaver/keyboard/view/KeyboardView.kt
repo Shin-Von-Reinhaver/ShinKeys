@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
@@ -12,11 +13,15 @@ import android.util.SparseArray
 import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeProvider
 import com.shinvonreinhaver.keyboard.layout.Key
 import com.shinvonreinhaver.keyboard.layout.KeyType
 import com.shinvonreinhaver.keyboard.layout.Layout
 import com.shinvonreinhaver.keyboard.layout.Layouts
 import com.shinvonreinhaver.keyboard.layout.FieldKind
+import com.shinvonreinhaver.keyboard.layout.KeyDescriptions
 import com.shinvonreinhaver.keyboard.layout.KeyboardStyle
 import com.shinvonreinhaver.keyboard.swipe.SwipeKey
 import com.shinvonreinhaver.keyboard.swipe.SwipeTracker
@@ -70,6 +75,7 @@ class KeyboardView(context: Context) : View(context) {
     private var gapVDp = 7f
     private var lip = true
     private var fontScale = 1f
+    private var popupOn = true
 
     init { contentDescription = "Keyboard ShinKey" }
 
@@ -106,6 +112,7 @@ class KeyboardView(context: Context) : View(context) {
         this.gapVDp = style.gapVDp
         this.lip = style.lip
         this.fontScale = style.fontScale
+        this.popupOn = style.popup
         this.lettersLayer = lettersLayer
         this.shiftState = shiftState
         this.spaceLabel = spaceLabel
@@ -299,7 +306,55 @@ class KeyboardView(context: Context) : View(context) {
                 canvas.drawText(k.hint, faceRect.right - dp(4.5f), faceRect.top + dp(12f), hintPaint)
             }
         }
+        if (popupOn) drawPopups(canvas)
         drawTrail(canvas)
+    }
+
+    private val popupRect = RectF()
+
+    /**
+     * Pratinjau tombol: huruf yang ditekan tampil besar di atas jari (seperti Gboard). Tombol baris paling atas
+     * menggambar sedikit di luar batas view; service mematikan clipChildren pada induknya agar tetap terlihat.
+     */
+    private fun drawPopups(canvas: Canvas) {
+        for (i in 0 until presses.size()) {
+            val id = presses.keyAt(i)
+            val p = presses.valueAt(i)
+            val k = p.kr.key
+            if (k.type != KeyType.CHAR || p.swipeMode || (id == swipePointer && tracker.isSwipe)) continue
+            val shifted = lettersLayer && shiftState > 0
+            val text = when {
+                p.longFired && k.hint != null -> k.hint        // tahan lama: tampilkan simbol yang akan diketik
+                shifted -> k.label.uppercase()
+                else -> k.label
+            }
+            if (text.isBlank()) continue
+            faceRect.set(p.kr.r)
+            faceRect.inset(dp(gapHDp) / 2f, dp(gapVDp) / 2f)
+            val w = maxOf(faceRect.width() + dp(10f), dp(52f))
+            val h = maxOf(faceRect.height() * 1.15f, dp(58f))
+            val left = (faceRect.centerX() - w / 2f).coerceIn(dp(2f), maxOf(width - w - dp(2f), dp(2f)))
+            val bottom = faceRect.top + dp(6f)
+            popupRect.set(left, bottom - h, left + w, bottom)
+            val body = Themes.mix(theme.key, theme.accent, 0.25f)
+            val r = dp(12f)
+            popupRect.offset(0f, dp(1.5f))
+            fill.color = withAlphaPct(Themes.shade(body, 0.45f), 70)
+            canvas.drawRoundRect(popupRect, r, r, fill)
+            popupRect.offset(0f, -dp(1.5f))
+            fill.color = body
+            canvas.drawRoundRect(popupRect, r, r, fill)
+            labelPaint.typeface = Typeface.DEFAULT
+            labelPaint.color = Themes.ensureContrast(theme.text, body, 4.5)
+            labelPaint.textSize = minOf(sp(30f) * fontScale, h * 0.55f)
+            canvas.drawText(text, popupRect.centerX(), baseline(labelPaint, popupRect.centerY()), labelPaint)
+        }
+    }
+
+    /** Gambar ulang view; bila popup aktif, gambar ulang juga area di luar batas view tempat popup muncul. */
+    private fun refresh() {
+        invalidate()
+        if (popupOn) rootView?.invalidate()
     }
 
     /** Jejak swipe ringan; hanya selama gesture dan hilang saat jari diangkat. */
@@ -326,7 +381,7 @@ class KeyboardView(context: Context) : View(context) {
         val longPress = Runnable {
             longFired = true
             listener?.onKey(kr.key, true)
-            invalidate()
+            refresh()
         }
         val repeater: Runnable = object : Runnable {
             override fun run() {
@@ -383,7 +438,7 @@ class KeyboardView(context: Context) : View(context) {
             KeyType.GLOBE -> uiHandler.postDelayed(p.longPress, 500)
             else -> {}
         }
-        invalidate()
+        refresh()
     }
 
     private fun move(id: Int, x: Float, y: Float) {
@@ -429,7 +484,7 @@ class KeyboardView(context: Context) : View(context) {
             tracker.reset()
         }
         if (!p.longFired && !p.swiped) listener?.onKey(p.kr.key, false)
-        invalidate()
+        refresh()
     }
 
     private fun cancelAll() {
@@ -451,7 +506,7 @@ class KeyboardView(context: Context) : View(context) {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> up(e.getPointerId(e.actionIndex))
             MotionEvent.ACTION_CANCEL -> {
                 cancelAll()
-                invalidate()
+                refresh()
             }
         }
         return true
@@ -461,4 +516,70 @@ class KeyboardView(context: Context) : View(context) {
         cancelAll()
         super.onDetachedFromWindow()
     }
+
+    // ---------- aksesibilitas (TalkBack): setiap tombol menjadi simpul sendiri ----------
+
+    private val a11y = object : AccessibilityNodeProvider() {
+        override fun createAccessibilityNodeInfo(virtualViewId: Int): AccessibilityNodeInfo? {
+            if (virtualViewId == View.NO_ID) {
+                val info = AccessibilityNodeInfo.obtain(this@KeyboardView)
+                this@KeyboardView.onInitializeAccessibilityNodeInfo(info)
+                for (i in rects.indices) info.addChild(this@KeyboardView, i)
+                return info
+            }
+            val kr = rects.getOrNull(virtualViewId) ?: return null
+            val info = AccessibilityNodeInfo.obtain(this@KeyboardView, virtualViewId)
+            info.setParent(this@KeyboardView)
+            info.packageName = context.packageName
+            info.className = "android.widget.Button"
+            info.contentDescription = KeyDescriptions.describe(kr.key, shiftState, lettersLayer)
+            val inParent = Rect(kr.r.left.toInt(), kr.r.top.toInt(), kr.r.right.toInt(), kr.r.bottom.toInt())
+            @Suppress("DEPRECATION")
+            info.setBoundsInParent(inParent)
+            val loc = IntArray(2)
+            getLocationOnScreen(loc)
+            info.setBoundsInScreen(Rect(inParent).apply { offset(loc[0], loc[1]) })
+            info.isEnabled = true
+            info.isClickable = true
+            info.isFocusable = true
+            info.isVisibleToUser = true
+            info.addAction(AccessibilityNodeInfo.ACTION_CLICK)
+            info.addAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+            return info
+        }
+
+        override fun performAction(virtualViewId: Int, action: Int, arguments: android.os.Bundle?): Boolean {
+            if (virtualViewId == View.NO_ID) return this@KeyboardView.performAccessibilityAction(action, arguments)
+            val kr = rects.getOrNull(virtualViewId) ?: return false
+            return when (action) {
+                AccessibilityNodeInfo.ACTION_CLICK -> {
+                    listener?.onKeyDown(kr.key)
+                    listener?.onKey(kr.key, false)
+                    true
+                }
+                AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS -> {
+                    announce(virtualViewId, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED)
+                    true
+                }
+                AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS -> {
+                    announce(virtualViewId, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun announce(virtualViewId: Int, type: Int) {
+        val kr = rects.getOrNull(virtualViewId) ?: return
+        @Suppress("DEPRECATION")
+        val ev = AccessibilityEvent.obtain(type)
+        ev.setSource(this, virtualViewId)
+        ev.packageName = context.packageName
+        ev.className = "android.widget.Button"
+        ev.contentDescription = KeyDescriptions.describe(kr.key, shiftState, lettersLayer)
+        parent?.requestSendAccessibilityEvent(this, ev)
+    }
+
+    override fun getAccessibilityNodeProvider(): AccessibilityNodeProvider = a11y
 }

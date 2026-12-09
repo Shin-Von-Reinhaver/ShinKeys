@@ -4,9 +4,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.inputmethodservice.InputMethodService
+import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.text.InputType
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -27,6 +31,7 @@ import com.shinvonreinhaver.keyboard.data.EmailStore
 import com.shinvonreinhaver.keyboard.data.Prefs
 import com.shinvonreinhaver.keyboard.data.ShortcutStore
 import com.shinvonreinhaver.keyboard.data.SettingEffects
+import com.shinvonreinhaver.keyboard.data.ToolbarItems
 import com.shinvonreinhaver.keyboard.data.WordStore
 import com.shinvonreinhaver.keyboard.layout.FieldKind
 import com.shinvonreinhaver.keyboard.layout.Key
@@ -190,6 +195,9 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         cont.addView(kv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         r.addView(cont, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(212f)))
 
+        // pratinjau tombol (popup) di baris atas digambar sedikit di luar batas view tombol
+        r.clipChildren = false
+        cont.clipChildren = false
         root = r; toolbar = tb; toolbarScroll = tbScroll; suggestionBar = sb; container = cont; keyboardView = kv
         // lebar sebenarnya baru diketahui setelah layout: sesuaikan posisi keyboard dan toolbar
         r.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
@@ -303,32 +311,33 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         if (r.paddingLeft != left || r.paddingRight != right || r.paddingBottom != bottom) r.setPadding(left, 0, right, bottom)
     }
 
-    private class ToolItem(val icon: Icon, val desc: String, val active: Boolean, val action: () -> Unit)
+    private class ToolItem(val id: String, val icon: Icon, val desc: String, val active: Boolean, val action: () -> Unit)
 
     private fun rebuildToolbar() {
         val tb = toolbar ?: return
         tb.removeAllViews()
         val split = prefs.effectiveSplit(this)
+        val visible = ToolbarItems.visible(prefs.toolbarHidden)
         val items = listOf(
-            ToolItem(Icon.EMOJI, "Emoji", false) { showPanel { EmojiPanelView(this, this) } },
-            ToolItem(Icon.CLIPBOARD, "Riwayat clipboard", false) { showPanel { ClipboardPanelView(this, this, clips) } },
-            ToolItem(Icon.EDIT, "Pengeditan teks", false) { showPanel { EditPanelView(this, this) } },
-            ToolItem(Icon.TRANSLATE, "Terjemahkan", false) { showPanel { TranslatePanelView(this, this, prefs) } },
-            ToolItem(Icon.SPLIT, if (split) "Matikan keyboard terpisah" else "Nyalakan keyboard terpisah", split) {
+            ToolItem("emoji", Icon.EMOJI, "Emoji", false) { showPanel { EmojiPanelView(this, this) } },
+            ToolItem("clipboard", Icon.CLIPBOARD, "Riwayat clipboard", false) { showPanel { ClipboardPanelView(this, this, clips) } },
+            ToolItem("edit", Icon.EDIT, "Pengeditan teks", false) { showPanel { EditPanelView(this, this) } },
+            ToolItem("translate", Icon.TRANSLATE, "Terjemahkan", false) { showPanel { TranslatePanelView(this, this, prefs) } },
+            ToolItem("split", Icon.SPLIT, if (split) "Matikan keyboard terpisah" else "Nyalakan keyboard terpisah", split) {
                 prefs.splitMode = !prefs.splitMode
             },
-            ToolItem(Icon.RESIZE, "Ubah ukuran keyboard", false) {
+            ToolItem("resize", Icon.RESIZE, "Ubah ukuran keyboard", false) {
                 showPanel(overKeyboard = true) { ResizeOverlayView(this, this, prefs) }
             },
-            ToolItem(Icon.INCOGNITO, if (prefs.incognito) "Matikan mode penyamaran" else "Nyalakan mode penyamaran", prefs.incognito) {
+            ToolItem("incognito", Icon.INCOGNITO, if (prefs.incognito) "Matikan mode penyamaran" else "Nyalakan mode penyamaran", prefs.incognito) {
                 prefs.incognito = !prefs.incognito
             },
-            ToolItem(Icon.UNDO, "Urungkan", false) { sendCtrl(KeyEvent.KEYCODE_Z, false) },
-            ToolItem(Icon.REDO, "Ulangi", false) { sendCtrl(KeyEvent.KEYCODE_Z, true) },
-            ToolItem(Icon.SETTINGS, "Pengaturan ShinKey", false) {
+            ToolItem("undo", Icon.UNDO, "Urungkan", false) { sendCtrl(KeyEvent.KEYCODE_Z, false) },
+            ToolItem("redo", Icon.REDO, "Ulangi", false) { sendCtrl(KeyEvent.KEYCODE_Z, true) },
+            ToolItem("settings", Icon.SETTINGS, "Pengaturan ShinKey", false) {
                 startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-        )
+        ).filter { it.id in visible }
         val minItem = dpi(44f)
         val (l, rt) = KeyboardMetrics.horizontalInsets(totalWidthPx(), prefs.kbWidthPct, prefs.kbAlign)
         val fits = items.size * minItem <= totalWidthPx() - l - rt
@@ -400,17 +409,48 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         updateSuggestions()
     }
 
+    private var vibrator: Vibrator? = null
+    private var audio: AudioManager? = null
+
+    /** Getar tombol. 0 ms = ikuti getaran sistem (tanpa izin); selain itu memakai Vibrator dengan durasi pilihan pengguna. */
     @Suppress("DEPRECATION")
     private fun haptic() {
         if (!prefs.vibrate) return
-        keyboardView?.performHapticFeedback(
-            HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
-        )
+        val ms = prefs.vibrateMs
+        if (ms <= 0) {
+            keyboardView?.performHapticFeedback(
+                HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+            )
+            return
+        }
+        val v = vibrator ?: (getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator)?.also { vibrator = it } ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(ms.toLong(), VibrationEffect.DEFAULT_AMPLITUDE))
+            else v.vibrate(ms.toLong())
+        } catch (_: SecurityException) {
+            // izin getar dicabut: abaikan
+        }
+    }
+
+    /** Suara ketukan memakai efek bawaan sistem; mengikuti pengaturan "Suara sentuh" Android. */
+    private fun clickSound(key: Key) {
+        if (!prefs.keySound) return
+        val am = audio ?: (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.also { audio = it } ?: return
+        val fx = when (key.type) {
+            KeyType.SPACE -> AudioManager.FX_KEYPRESS_SPACEBAR
+            KeyType.BACKSPACE -> AudioManager.FX_KEYPRESS_DELETE
+            KeyType.ENTER -> AudioManager.FX_KEYPRESS_RETURN
+            else -> AudioManager.FX_KEYPRESS_STANDARD
+        }
+        am.playSoundEffect(fx, prefs.keyVolume / 100f)
     }
 
     // ---------- tombol ----------
 
-    override fun onKeyDown(key: Key) = haptic()
+    override fun onKeyDown(key: Key) {
+        haptic()
+        clickSound(key)
+    }
 
     override fun onKey(key: Key, viaHint: Boolean) {
         val ic = currentInputConnection ?: return

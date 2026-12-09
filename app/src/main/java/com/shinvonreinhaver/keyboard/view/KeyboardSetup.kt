@@ -27,6 +27,7 @@ object KeyboardSetup {
         gapHDp = prefs.keyGapH.toFloat(),
         gapVDp = prefs.keyGapV.toFloat(),
         lip = prefs.keyLip,
+        popup = prefs.keyPopup,
         fontScale = prefs.fontScale / 100f
     )
 

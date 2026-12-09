@@ -23,9 +23,14 @@ object PrefKeys {
     const val KEY_GAP_H = "key_gap_h"
     const val KEY_GAP_V = "key_gap_v"
     const val KEY_LIP = "key_lip"
+    const val KEY_POPUP = "key_popup"
 
     // perilaku
     const val VIBRATE = "vibrate"
+    const val VIBRATE_MS = "vibrate_ms"
+    const val KEY_SOUND = "key_sound"
+    const val KEY_VOLUME = "key_volume"
+    const val TOOLBAR_HIDDEN = "toolbar_hidden"
     const val AUTO_CAP = "auto_cap"
     const val DOUBLE_SPACE = "double_space"
     const val CLIPBOARD_ON = "clipboard_on"
@@ -62,8 +67,8 @@ object PrefKeys {
 
     val ALL: Set<String> = setOf(
         SPLIT, AUTO_SPLIT, SPLIT_GAP, HINTS, NUMBER_ROW, KEY_HEIGHT, LONG_PRESS_MS,
-        KB_WIDTH_PCT, KB_ALIGN, BOTTOM_OFFSET, FONT_SCALE, KEY_CORNER, KEY_GAP_H, KEY_GAP_V, KEY_LIP,
-        VIBRATE, AUTO_CAP, DOUBLE_SPACE, CLIPBOARD_ON, LANG, TR_SOURCE, TR_TARGET,
+        KB_WIDTH_PCT, KB_ALIGN, BOTTOM_OFFSET, FONT_SCALE, KEY_CORNER, KEY_GAP_H, KEY_GAP_V, KEY_LIP, KEY_POPUP,
+        VIBRATE, VIBRATE_MS, KEY_SOUND, KEY_VOLUME, TOOLBAR_HIDDEN, AUTO_CAP, DOUBLE_SPACE, CLIPBOARD_ON, LANG, TR_SOURCE, TR_TARGET,
         WORD_SUGGEST, LEARN_WORDS, AUTO_CORRECT, SWIPE_TYPING, EMAIL_SUGGEST, EMAIL_LEARN, EMAIL_EVERYWHERE,
         THEME_INDEX, CUSTOM_BG, CUSTOM_KEY, CUSTOM_TEXT, CUSTOM_ACCENT, USE_BG_IMAGE, BG_DIM, KEY_ALPHA, BG_REV,
         LETTER_LAYOUT, INCOGNITO, CLIP_RETENTION

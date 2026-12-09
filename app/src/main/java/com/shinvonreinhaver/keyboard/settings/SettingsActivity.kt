@@ -37,6 +37,7 @@ import com.shinvonreinhaver.keyboard.data.EmailStore
 import com.shinvonreinhaver.keyboard.data.Prefs
 import com.shinvonreinhaver.keyboard.data.SettingsBackup
 import com.shinvonreinhaver.keyboard.data.ShortcutStore
+import com.shinvonreinhaver.keyboard.data.ToolbarItems
 import com.shinvonreinhaver.keyboard.data.WordStore
 import com.shinvonreinhaver.keyboard.layout.KeyboardMetrics
 import com.shinvonreinhaver.keyboard.layout.LetterArrangement
@@ -248,11 +249,11 @@ class SettingsActivity : Activity() {
         row(line)
     }
 
-    private fun seekRow(label: String, min: Int, maxV: Int, unit: String, get: () -> Int, set: (Int) -> Unit) {
+    private fun seekRow(label: String, min: Int, maxV: Int, unit: String, get: () -> Int, set: (Int) -> Unit, minLabel: String? = null) {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dpi(12f), 0, dpi(8f)) }
         val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val value = TextView(this).apply { textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(pal.accent) }
-        fun show(v: Int) { value.text = "$v$unit" }
+        fun show(v: Int) { value.text = if (v == min && minLabel != null) minLabel else "$v$unit" }
         show(get())
         head.addView(TextView(this).apply { text = label; textSize = 16f; setTextColor(pal.text) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -476,14 +477,26 @@ class SettingsActivity : Activity() {
         seekRow("Jarak antartombol (mendatar)", 0, 14, "dp", { prefs.keyGapH }, { prefs.keyGapH = it })
         seekRow("Jarak antartombol (menurun)", 0, 16, "dp", { prefs.keyGapV }, { prefs.keyGapV = it })
         switchRow("Bayangan di bawah tombol", "Beri kesan tombol timbul.", { prefs.keyLip }, { prefs.keyLip = it })
+        switchRow("Pratinjau tombol saat ditekan", "Huruf tampil besar di atas jari, dan simbol saat tombol ditahan.", { prefs.keyPopup }, { prefs.keyPopup = it })
         button("Setel ulang bentuk") { prefs.resetShape() }
 
         section("Mengetik")
         switchRow("Getar saat mengetik", null, { prefs.vibrate }, { prefs.vibrate = it })
+        seekRow("Kekuatan getar", 0, 40, " ms", { prefs.vibrateMs }, { prefs.vibrateMs = it }, minLabel = "Ikuti sistem")
+        switchRow("Suara saat mengetik", "Memakai bunyi ketukan bawaan Android dan mengikuti pengaturan Suara sentuh di sistem.", { prefs.keySound }, { prefs.keySound = it })
+        seekRow("Volume suara ketukan", 10, 100, "%", { prefs.keyVolume }, { prefs.keyVolume = it })
         switchRow("Huruf kapital otomatis", "Awal kalimat diketik dengan huruf besar.", { prefs.autoCap }, { prefs.autoCap = it })
         switchRow("Spasi dua kali menjadi titik", null, { prefs.doubleSpace }, { prefs.doubleSpace = it })
         seekRow("Lama tekan untuk simbol", 200, 700, "ms", { prefs.longPressMs }, { prefs.longPressMs = it })
         switchRow("Ketik dengan geser (swipe)", "Geser jari melewati huruf untuk menulis satu kata. Lintasan tidak disimpan. Nonaktif otomatis di kolom sandi, email, dan URL.", { prefs.swipeTyping }, { prefs.swipeTyping = it })
+
+        section("Toolbar", "Pilih ikon yang tampil di atas keyboard. Item Pengaturan selalu ada. Bila tidak muat, toolbar bisa digeser.")
+        for (def in ToolbarItems.all) {
+            if (!def.removable) continue
+            switchRow(def.label, null,
+                { ToolbarItems.isVisible(prefs.toolbarHidden, def.id) },
+                { prefs.toolbarHidden = ToolbarItems.setVisible(prefs.toolbarHidden, def.id, it) })
+        }
 
         section("Saran dan koreksi")
         switchRow("Tampilkan saran kata", "Bar saran menawarkan kata dan prediksi kata berikutnya.", { prefs.wordSuggest }, { prefs.wordSuggest = it })
