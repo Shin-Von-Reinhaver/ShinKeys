@@ -81,9 +81,14 @@ class Prefs(context: Context) {
     var keyGapH by intPref(K.KEY_GAP_H, 5, 0, 14)            // dp antartombol (mendatar)
     var keyGapV by intPref(K.KEY_GAP_V, 7, 0, 16)            // dp antartombol (menurun)
     var keyLip by boolPref(K.KEY_LIP, true)                  // bibir/bayangan di bawah tombol
+    var keyPopup by boolPref(K.KEY_POPUP, true)              // huruf membesar di atas tombol yang ditekan
 
     // perilaku
     var vibrate by boolPref(K.VIBRATE, true)
+    var vibrateMs by intPref(K.VIBRATE_MS, 0, 0, 40)         // 0 = ikuti getaran sistem
+    var keySound by boolPref(K.KEY_SOUND, false)
+    var keyVolume by intPref(K.KEY_VOLUME, 50, 10, 100)
+    var toolbarHidden by strPref(K.TOOLBAR_HIDDEN, "")      // id item toolbar yang disembunyikan, dipisah koma
     var autoCap by boolPref(K.AUTO_CAP, true)
     var doubleSpace by boolPref(K.DOUBLE_SPACE, true)
     var clipboardOn by boolPref(K.CLIPBOARD_ON, true)
@@ -122,7 +127,7 @@ class Prefs(context: Context) {
 
     /** Kembalikan bentuk tombol (sudut, jarak, bibir) ke bawaan. */
     fun resetShape() {
-        sp.edit().remove(K.KEY_CORNER).remove(K.KEY_GAP_H).remove(K.KEY_GAP_V).remove(K.KEY_LIP).apply()
+        sp.edit().remove(K.KEY_CORNER).remove(K.KEY_GAP_H).remove(K.KEY_GAP_V).remove(K.KEY_LIP).remove(K.KEY_POPUP).apply()
     }
 
     /** Kembalikan SEMUA pengaturan ke bawaan. Dihapus per kunci (bukan clear()) karena clear() tidak memberi tahu pemantau di Android < 11. */

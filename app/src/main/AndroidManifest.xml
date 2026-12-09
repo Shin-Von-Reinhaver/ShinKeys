@@ -4,6 +4,9 @@
     <!-- Hanya untuk mengunduh model terjemahan sekali; teks pengguna tidak dikirim ke server. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Izin biasa (otomatis diberikan, tanpa dialog): dipakai hanya untuk mengatur kekuatan getar tombol. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"

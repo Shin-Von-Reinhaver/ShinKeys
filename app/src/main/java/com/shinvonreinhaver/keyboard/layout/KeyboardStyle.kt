@@ -15,5 +15,6 @@ data class KeyboardStyle(
     val gapHDp: Float,
     val gapVDp: Float,
     val lip: Boolean,
+    val popup: Boolean,
     val fontScale: Float
 )
