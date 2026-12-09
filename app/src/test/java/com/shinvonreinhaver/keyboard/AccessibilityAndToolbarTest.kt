@@ -68,7 +68,7 @@ class AccessibilityAndToolbarTest {
         assertEquals("angka 7", KeyDescriptions.charName("7", false))
         assertEquals("koma", KeyDescriptions.charName(",", false))
         assertEquals("titik", KeyDescriptions.charName(".", false))
-        assertEquals("ttidak dikenal".length, KeyDescriptions.charName("tidak dikenal", false).length)
+        assertEquals("tidak dikenal", KeyDescriptions.charName("tidak dikenal", false))   // label tak dikenal dibacakan apa adanya
     }
 
     @Test fun shiftOnlyCapitalizesOnTheLettersLayer() {
