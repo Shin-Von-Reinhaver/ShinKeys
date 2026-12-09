@@ -8,6 +8,7 @@ data class ClipItem(val text: String, val pinned: Boolean, val time: Long)
 
 class ClipboardStore(context: Context) {
     private val sp = context.applicationContext.getSharedPreferences("kbd_clip", Context.MODE_PRIVATE)
+    private val prefs = Prefs(context)
 
     fun items(): List<ClipItem> {
         val out = ArrayList<ClipItem>()
@@ -19,7 +20,10 @@ class ClipboardStore(context: Context) {
             }
         } catch (_: Exception) {
         }
-        return out.sortedWith(compareByDescending<ClipItem> { it.pinned }.thenByDescending { it.time })
+        // hapus otomatis sesuai pengaturan lama simpan (berlaku langsung, juga saat panel dibuka)
+        val kept = ClipPolicy.prune(out, System.currentTimeMillis(), prefs.clipRetention)
+        if (kept.size < out.size) save(kept)
+        return kept.sortedWith(compareByDescending<ClipItem> { it.pinned }.thenByDescending { it.time })
     }
 
     private fun save(list: List<ClipItem>) {
@@ -42,4 +46,5 @@ class ClipboardStore(context: Context) {
     fun togglePin(text: String) = save(items().map { if (it.text == text) it.copy(pinned = !it.pinned) else it })
     fun remove(text: String) = save(items().filter { it.text != text })
     fun clearUnpinned() = save(items().filter { it.pinned })
+    fun clearAll() = save(emptyList())
 }

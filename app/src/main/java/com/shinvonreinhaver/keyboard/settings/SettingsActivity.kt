@@ -31,10 +31,15 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import com.shinvonreinhaver.keyboard.data.ChangeBatcher
+import com.shinvonreinhaver.keyboard.data.ClipPolicy
+import com.shinvonreinhaver.keyboard.data.ClipboardStore
 import com.shinvonreinhaver.keyboard.data.EmailStore
 import com.shinvonreinhaver.keyboard.data.Prefs
+import com.shinvonreinhaver.keyboard.data.SettingsBackup
+import com.shinvonreinhaver.keyboard.data.ShortcutStore
 import com.shinvonreinhaver.keyboard.data.WordStore
 import com.shinvonreinhaver.keyboard.layout.KeyboardMetrics
+import com.shinvonreinhaver.keyboard.layout.LetterArrangement
 import com.shinvonreinhaver.keyboard.theme.BackgroundCache
 import com.shinvonreinhaver.keyboard.theme.Themes
 import com.shinvonreinhaver.keyboard.view.KeyboardPreviewView
@@ -52,12 +57,15 @@ class SettingsActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var emails: EmailStore
     private lateinit var words: WordStore
+    private lateinit var shortcuts: ShortcutStore
+    private lateinit var clips: ClipboardStore
     private lateinit var pal: SettingsPalette
     private lateinit var root: LinearLayout
     private lateinit var statusView: TextView
     private lateinit var emailBox: LinearLayout
     private lateinit var themeInfo: TextView
-    private lateinit var swatchRow: LinearLayout
+    private val swatchViews = ArrayList<View>()
+    private lateinit var shortcutBox: LinearLayout
     private var card: LinearLayout? = null
     private var preview: KeyboardPreviewView? = null
 
@@ -70,12 +78,16 @@ class SettingsActivity : Activity() {
 
     private val reqImage = 11
     private val reqAccount = 12
+    private val reqExport = 13
+    private val reqImport = 14
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         emails = EmailStore(this)
-        words = WordStore(this)
+        words = WordStore.of(this)
+        shortcuts = ShortcutStore.of(this)
+        clips = ClipboardStore(this)
         val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         pal = SettingsPalette.forNight(night)
 
@@ -112,6 +124,8 @@ class SettingsActivity : Activity() {
         super.onResume()
         if (::statusView.isInitialized) statusView.text = statusText()
         if (::emailBox.isInitialized) renderEmails()   // keyboard bisa menyimpan email baru selagi layar ini di belakang
+        if (::shortcutBox.isInitialized) renderShortcuts()
+        syncAll()                                       // jumlah kata dipelajari dan nilai lain bisa berubah selagi di belakang
     }
 
     /** Selaraskan semua kontrol, pratinjau, dan penanda tema dengan nilai pengaturan saat ini. */
@@ -343,32 +357,42 @@ class SettingsActivity : Activity() {
 
     private fun refreshThemeUi() {
         themeInfo.text = "Tema aktif: " + Themes.names[prefs.themeIndex.coerceIn(0, Themes.names.size - 1)]
-        for (i in 0 until swatchRow.childCount) swatchRow.getChildAt(i).findViewWithTag<View>("sw")?.invalidate()
+        for (v in swatchViews) v.invalidate()
     }
 
     private fun themePicker() {
-        swatchRow = LinearLayout(this)
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dpi(12f), 0, dpi(8f)) }
         themeInfo = TextView(this).apply { textSize = 14f; setTextColor(pal.text2); setPadding(0, dpi(8f), 0, 0) }
-        for ((i, name) in Themes.names.withIndex()) {
-            val cell = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                isClickable = true
-                isFocusable = true
-                contentDescription = "Tema $name"
-                setOnClickListener { prefs.themeIndex = i; refreshThemeUi() }
+        val perRow = 5
+        for (chunk in Themes.order.chunked(perRow)) {
+            val line = LinearLayout(this).apply { setPadding(0, 0, 0, dpi(6f)) }
+            for (i in chunk) {
+                val name = Themes.names[i]
+                val cell = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = "Tema $name"
+                    setOnClickListener { prefs.themeIndex = i; refreshThemeUi() }
+                }
+                val sw = Swatch(i)
+                swatchViews += sw
+                cell.addView(sw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(58f)))
+                cell.addView(TextView(this).apply {
+                    text = name; textSize = 12f; gravity = Gravity.CENTER; setTextColor(pal.text); maxLines = 2
+                    setPadding(0, dpi(4f), 0, 0)
+                })
+                line.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(dpi(3f), 0, dpi(3f), 0)
+                })
             }
-            cell.addView(Swatch(i).apply { tag = "sw" }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(58f)))
-            cell.addView(TextView(this).apply {
-                text = name; textSize = 12f; gravity = Gravity.CENTER; setTextColor(pal.text); maxLines = 1
-                setPadding(0, dpi(4f), 0, 0)
-            })
-            swatchRow.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                setMargins(dpi(3f), 0, dpi(3f), 0)
-            })
+            // sel kosong agar baris terakhir tetap sejajar dengan baris di atasnya
+            repeat(perRow - chunk.size) {
+                line.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { setMargins(dpi(3f), 0, dpi(3f), 0) })
+            }
+            grid.addView(line)
         }
-        grid.addView(swatchRow)
         grid.addView(themeInfo)
         row(grid)
         refreshThemeUi()
@@ -429,6 +453,7 @@ class SettingsActivity : Activity() {
         seekRow("Lebar celah split", 4, 30, "%", { prefs.splitGap }, { prefs.splitGap = it })
         switchRow("Simbol kecil di tombol", "Tahan tombol untuk mengetik simbol atau angka kecil di pojok kanan atas.", { prefs.hints }, { prefs.hints = it })
         switchRow("Baris angka di atas", null, { prefs.numberRow }, { prefs.numberRow = it })
+        segmentRow("Susunan huruf", LetterArrangement.names, { prefs.letterLayout }, { prefs.letterLayout = it })
         text("Di layar pendek atau mode landscape, tinggi tombol dikecilkan otomatis agar kolom teks tetap terlihat.", 13f)
 
         section("Ukuran dan bentuk", "Semua perubahan langsung terlihat di pratinjau ini dan di keyboard yang sedang aktif. Di keyboard, tombol Ubah ukuran pada toolbar juga bisa dipakai.")
@@ -464,7 +489,21 @@ class SettingsActivity : Activity() {
         switchRow("Tampilkan saran kata", "Bar saran menawarkan kata dan prediksi kata berikutnya.", { prefs.wordSuggest }, { prefs.wordSuggest = it })
         switchRow("Pelajari kata yang kamu ketik", "Kata baru disimpan hanya di perangkat ini, tidak pernah dikirim ke mana pun.", { prefs.learnWords }, { prefs.learnWords = it })
         switchRow("Koreksi otomatis", "Hanya memperbaiki salah ketik kecil pada kata yang dikenali. Tekan Hapus tepat setelahnya untuk membatalkan.", { prefs.autoCorrect }, { prefs.autoCorrect = it })
-        button("Hapus kata yang dipelajari", danger = true) { words.clearAll(); Toast.makeText(this, "Kata yang dipelajari dihapus", Toast.LENGTH_SHORT).show() }
+
+        section("Kamus pribadi", "Kata yang kamu ajarkan ke keyboard. Disimpan hanya di perangkat ini.")
+        val dictInfo = text("", 14f, pal.text)
+        bound += { dictInfo.text = "Kata Indonesia: ${words.count("id")}   |   Kata English: ${words.count("en")}" }
+        button("Kelola kata Indonesia") { dictionaryDialog("id", "Kata Indonesia") }
+        button("Kelola kata English") { dictionaryDialog("en", "Kata English") }
+        button("Hapus semua kata yang dipelajari", danger = true) {
+            confirm("Hapus semua kata yang dipelajari (Indonesia dan English)?") { words.clearAll(); syncAll() }
+        }
+
+        section("Pintasan teks", "Ketik pintasan lalu spasi, otomatis diganti teks yang lebih panjang. Tekan Hapus tepat setelahnya untuk membatalkan.")
+        shortcutBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        row(shortcutBox)
+        button("Tambah pintasan") { addShortcutDialog() }
+        renderShortcuts()
 
         section("Clipboard dan email")
         switchRow("Riwayat clipboard", "Simpan teks yang kamu salin di perangkat agar bisa ditempel lagi.", { prefs.clipboardOn }, { prefs.clipboardOn = it })
@@ -483,9 +522,190 @@ class SettingsActivity : Activity() {
         }
         renderEmails()
 
-        section("Privasi dan tentang")
-        text("Semua data (kata yang dipelajari, clipboard, email) hanya disimpan di perangkat ini dan tidak ikut pencadangan otomatis. ShinKey tidak memakai telemetri dan tidak mengirim ketikan ke server. Terjemahan berjalan di perangkat; internet hanya dipakai sekali untuk mengunduh model bahasa.", 13f)
+        section("Privasi dan data")
+        switchRow("Mode penyamaran", "Selama aktif, keyboard tidak mempelajari kata, tidak menyimpan email, dan tidak mencatat clipboard. Bisa juga dinyalakan dari ikon topi di toolbar keyboard.", { prefs.incognito }, { prefs.incognito = it })
+        segmentRow("Hapus otomatis riwayat clipboard setelah", ClipPolicy.retentionLabels, { ClipPolicy.optionIndex(prefs.clipRetention) }, { prefs.clipRetention = ClipPolicy.retentionOptions[it] })
+        text("Item clipboard yang disematkan tidak pernah dihapus otomatis.", 13f)
+        button("Hapus riwayat clipboard sekarang", danger = true) {
+            confirm("Hapus riwayat clipboard (kecuali yang disematkan)?") {
+                clips.clearUnpinned()
+                Toast.makeText(this, "Riwayat clipboard dihapus", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        section("Cadangan dan setel ulang", "Cadangan hanya berisi pengaturan. Kata yang dipelajari, clipboard, email, dan foto latar tidak ikut.")
+        button("Ekspor pengaturan ke berkas") { exportSettings() }
+        button("Impor pengaturan dari berkas") { importSettings() }
+        button("Setel ulang semua pengaturan", danger = true) {
+            confirm("Kembalikan semua pengaturan ke bawaan? Kata yang dipelajari tidak terhapus.") { prefs.resetAll() }
+        }
+        button("Hapus semua data pribadi", danger = true) {
+            confirm("Hapus kata yang dipelajari, pintasan teks, riwayat clipboard, dan email tersimpan? Pengaturan tidak berubah.") {
+                words.clearAll(); shortcuts.clear(); clips.clearAll(); emails.clear()
+                renderEmails(); renderShortcuts(); syncAll()
+                Toast.makeText(this, "Data pribadi dihapus", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        section("Tentang")
+        text("Semua data (kata yang dipelajari, clipboard, email, pintasan) hanya disimpan di perangkat ini dan tidak ikut pencadangan otomatis. ShinKey tidak memakai telemetri dan tidak mengirim ketikan ke server. Terjemahan berjalan di perangkat; internet hanya dipakai sekali untuk mengunduh model bahasa.", 13f)
         text("Versi 0.5.0. Sumber dan lisensi kamus: DATA_LICENSES.md di repository.", 13f)
+    }
+
+    // ---------- dialog dan berkas ----------
+
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+
+    private fun confirm(message: String, action: () -> Unit) {
+        AlertDialog.Builder(this)
+            .setMessage(message)
+            .setPositiveButton("Ya") { _, _ -> action() }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun renderShortcuts() {
+        shortcutBox.removeAllViews()
+        val list = shortcuts.all()
+        if (list.isEmpty()) {
+            shortcutBox.addView(TextView(this).apply {
+                text = "Belum ada pintasan. Contoh: ketik \"otw\" lalu spasi menjadi \"Otw, sampai sebentar lagi\"."
+                textSize = 13f; setTextColor(pal.text2); setPadding(0, dpi(12f), 0, dpi(12f))
+            })
+            return
+        }
+        for ((k, v) in list) {
+            val line = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; minimumHeight = dpi(52f) }
+            line.addView(titleDesc(k, v.replace('\n', ' ')), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            line.addView(TextView(this).apply {
+                text = "Hapus"; textSize = 14f; setTextColor(pal.danger); gravity = Gravity.CENTER
+                setTypeface(typeface, Typeface.BOLD)
+                minimumHeight = dpi(44f); minimumWidth = dpi(56f)
+                isClickable = true
+                contentDescription = "Hapus pintasan $k"
+                setOnClickListener { shortcuts.remove(k); renderShortcuts() }
+            })
+            shortcutBox.addView(line)
+        }
+    }
+
+    private fun addShortcutDialog() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(20f), dpi(8f), dpi(20f), 0) }
+        val key = EditText(this).apply {
+            hint = "Pintasan (contoh: otw)"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setSingleLine()
+        }
+        val exp = EditText(this).apply {
+            hint = "Diganti dengan (contoh: Otw, sampai sebentar lagi)"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 2
+        }
+        box.addView(key)
+        box.addView(exp)
+        AlertDialog.Builder(this)
+            .setTitle("Tambah pintasan teks")
+            .setView(box)
+            .setPositiveButton("Simpan") { _, _ ->
+                if (shortcuts.put(key.text.toString(), exp.text.toString())) renderShortcuts()
+                else toast("Pintasan tidak valid: 2-20 huruf, dan teks pengganti tidak boleh kosong")
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    /** Kelola kata yang dipelajari: cari, hapus satu per satu, atau tambah manual. */
+    private fun dictionaryDialog(lang: String, title: String) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(20f), dpi(8f), dpi(20f), 0) }
+        val search = EditText(this).apply { hint = "Cari kata"; setSingleLine() }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(list) }
+        val add = EditText(this).apply { hint = "Tambah kata baru"; setSingleLine() }
+
+        fun render() {
+            list.removeAllViews()
+            val items = words.list(lang, search.text.toString(), 100)
+            if (items.isEmpty()) {
+                list.addView(TextView(this).apply { text = "Tidak ada kata."; textSize = 14f; setPadding(0, dpi(12f), 0, dpi(12f)) })
+                return
+            }
+            for ((w, n) in items) {
+                val line = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; minimumHeight = dpi(44f) }
+                line.addView(TextView(this).apply { text = "$w  (${n}x)"; textSize = 15f },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                line.addView(TextView(this).apply {
+                    text = "Hapus"; textSize = 14f; setTextColor(pal.danger); gravity = Gravity.CENTER
+                    setTypeface(typeface, Typeface.BOLD)
+                    minimumHeight = dpi(44f); minimumWidth = dpi(56f)
+                    isClickable = true
+                    contentDescription = "Hapus kata $w"
+                    setOnClickListener { words.remove(lang, w); render(); syncAll() }
+                })
+                list.addView(line)
+            }
+        }
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) = render()
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+        })
+        box.addView(search)
+        box.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(260f)))
+        box.addView(add)
+        render()
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(box)
+            .setPositiveButton("Tambah") { _, _ ->
+                val w = add.text.toString()
+                if (w.isNotBlank()) {
+                    if (words.add(lang, w)) syncAll()
+                    else toast("Kata tidak valid: hanya huruf, apostrof, atau tanda hubung (2-40 karakter)")
+                }
+            }
+            .setNegativeButton("Selesai", null)
+            .show()
+    }
+
+    private fun exportSettings() {
+        val i = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, "shinkey-pengaturan.json")
+        }
+        try { startActivityForResult(i, reqExport) } catch (_: Exception) { toast("Tidak bisa membuka pemilih berkas") }
+    }
+
+    private fun importSettings() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        try { startActivityForResult(i, reqImport) } catch (_: Exception) { toast("Tidak bisa membuka pemilih berkas") }
+    }
+
+    private fun writeExport(uri: Uri) {
+        try {
+            val json = SettingsBackup.toJson(prefs.exportAll())
+            val out = contentResolver.openOutputStream(uri, "wt") ?: throw IllegalStateException("Berkas tujuan tidak bisa ditulis")
+            out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+            toast("Pengaturan diekspor")
+        } catch (e: Exception) {
+            Toast.makeText(this, "Gagal mengekspor: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun readImport(uri: Uri) {
+        try {
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: throw IllegalStateException("Berkas tidak bisa dibaca")
+            if (bytes.size > 65536) throw IllegalArgumentException("Berkas terlalu besar untuk cadangan pengaturan")
+            val parsed = SettingsBackup.parse(String(bytes, Charsets.UTF_8))
+            prefs.importAll(parsed.values)
+            toast("${parsed.values.size} pengaturan diimpor" + if (parsed.skipped > 0) ", ${parsed.skipped} dilewati" else "")
+        } catch (e: Exception) {
+            Toast.makeText(this, "Gagal mengimpor: ${e.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     /** Kolom kode warna. Begitu kodenya valid, [onValid] dipanggil dan tema Custom dipakai: keyboard berubah seketika. */
@@ -564,6 +784,8 @@ class SettingsActivity : Activity() {
         if (resultCode != RESULT_OK || data == null) return
         when (requestCode) {
             reqImage -> data.data?.let { saveBackground(it) }
+            reqExport -> data.data?.let { writeExport(it) }
+            reqImport -> data.data?.let { readImport(it) }
             reqAccount -> {
                 val name = data.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
                 if (name != null && emails.bump(name, 5)) renderEmails()

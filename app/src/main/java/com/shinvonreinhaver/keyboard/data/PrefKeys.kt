@@ -33,6 +33,12 @@ object PrefKeys {
     const val TR_SOURCE = "tr_source"
     const val TR_TARGET = "tr_target"
 
+    const val LETTER_LAYOUT = "letter_layout"
+
+    // privasi
+    const val INCOGNITO = "incognito"
+    const val CLIP_RETENTION = "clip_retention"
+
     // saran
     const val WORD_SUGGEST = "word_suggest"
     const val LEARN_WORDS = "learn_words"
@@ -59,6 +65,7 @@ object PrefKeys {
         KB_WIDTH_PCT, KB_ALIGN, BOTTOM_OFFSET, FONT_SCALE, KEY_CORNER, KEY_GAP_H, KEY_GAP_V, KEY_LIP,
         VIBRATE, AUTO_CAP, DOUBLE_SPACE, CLIPBOARD_ON, LANG, TR_SOURCE, TR_TARGET,
         WORD_SUGGEST, LEARN_WORDS, AUTO_CORRECT, SWIPE_TYPING, EMAIL_SUGGEST, EMAIL_LEARN, EMAIL_EVERYWHERE,
-        THEME_INDEX, CUSTOM_BG, CUSTOM_KEY, CUSTOM_TEXT, CUSTOM_ACCENT, USE_BG_IMAGE, BG_DIM, KEY_ALPHA, BG_REV
+        THEME_INDEX, CUSTOM_BG, CUSTOM_KEY, CUSTOM_TEXT, CUSTOM_ACCENT, USE_BG_IMAGE, BG_DIM, KEY_ALPHA, BG_REV,
+        LETTER_LAYOUT, INCOGNITO, CLIP_RETENTION
     )
 }

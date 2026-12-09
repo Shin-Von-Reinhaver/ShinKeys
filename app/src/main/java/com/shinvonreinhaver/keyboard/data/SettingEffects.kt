@@ -33,7 +33,8 @@ object SettingEffects {
         PrefKeys.THEME_INDEX to theme, PrefKeys.CUSTOM_BG to theme, PrefKeys.CUSTOM_KEY to theme,
         PrefKeys.CUSTOM_TEXT to theme, PrefKeys.CUSTOM_ACCENT to theme,
         PrefKeys.USE_BG_IMAGE to visual, PrefKeys.BG_DIM to visual, PrefKeys.KEY_ALPHA to visual,
-        PrefKeys.BG_REV to visual
+        PrefKeys.BG_REV to visual,
+        PrefKeys.LETTER_LAYOUT to visual, PrefKeys.INCOGNITO to visual, PrefKeys.CLIP_RETENTION to live
     )
 
     /** Efek untuk satu kunci; null bila kunci belum dikenal. */

@@ -65,6 +65,11 @@ class Prefs(context: Context) {
     var hints by boolPref(K.HINTS, true)
     var numberRow by boolPref(K.NUMBER_ROW, false)
     var longPressMs by intPref(K.LONG_PRESS_MS, 350, 150, 800)
+    var letterLayout by intPref(K.LETTER_LAYOUT, 0, 0, 3)    // 0 QWERTY, 1 QWERTZ, 2 AZERTY, 3 Colemak
+
+    // privasi
+    var incognito by boolPref(K.INCOGNITO, false)            // tidak belajar/menyimpan apa pun
+    var clipRetention by intPref(K.CLIP_RETENTION, 0, 0, 10080)  // menit; 0 = tidak dihapus otomatis
 
     // ukuran dan bentuk
     var keyHeight by intPref(K.KEY_HEIGHT, 50, 36, 80)      // dp per baris
@@ -118,6 +123,27 @@ class Prefs(context: Context) {
     /** Kembalikan bentuk tombol (sudut, jarak, bibir) ke bawaan. */
     fun resetShape() {
         sp.edit().remove(K.KEY_CORNER).remove(K.KEY_GAP_H).remove(K.KEY_GAP_V).remove(K.KEY_LIP).apply()
+    }
+
+    /** Kembalikan SEMUA pengaturan ke bawaan. Dihapus per kunci (bukan clear()) karena clear() tidak memberi tahu pemantau di Android < 11. */
+    fun resetAll() {
+        val ed = sp.edit()
+        for (k in K.ALL) ed.remove(k)
+        ed.apply()
+    }
+
+    /** Nilai pengaturan yang tersimpan (hanya kunci yang dikenal), untuk dicadangkan. */
+    fun exportAll(): Map<String, Any?> = sp.all.filterKeys { it in K.ALL }
+
+    /** Terapkan hasil [SettingsBackup.parse]. Semua perubahan ditulis sekali; keyboard aktif langsung ikut berubah. */
+    fun importAll(values: Map<String, Any>) {
+        val ed = sp.edit()
+        for ((k, v) in values) when (v) {
+            is Boolean -> ed.putBoolean(k, v)
+            is Int -> ed.putInt(k, v)
+            is String -> ed.putString(k, v)
+        }
+        ed.apply()
     }
 
     fun isTabletWidth(context: Context): Boolean = context.resources.configuration.screenWidthDp >= 600
