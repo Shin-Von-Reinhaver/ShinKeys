@@ -7,9 +7,9 @@ ShinKey: keyboard Android (Kotlin, `InputMethodService`) bergaya Gboard/FUTO. Pa
 - **Split**: dua belah kiri/kanan, huruf `g` dan `v` muncul di kedua sisi; otomatis di layar lebar
 - **Simbol tahan**: simbol kecil di pojok tombol, tahan untuk mengetik tanpa pindah layar
 - **Panel pengeditan teks**: panah, Pilih, Pilih semua, Salin, Potong, Tempel, awal/akhir baris, hapus (Salin/Potong redup bila tidak ada teks dipilih, Tempel redup bila clipboard kosong)
-- Toolbar: emoji, split, clipboard, edit teks, undo/redo, salin/potong/tempel, pengaturan
+- Toolbar: emoji, clipboard, edit teks, terjemahan, split, ubah ukuran, mode penyamaran, undo/redo, pengaturan; item bisa disembunyikan dan toolbar bisa digeser bila tidak muat
 - Riwayat clipboard (pin dengan tahan), emoji (tanpa GIF/stiker)
-- Tema: Gelap, Terang, Ungu Malam, AMOLED, Custom + foto latar
+- Tema: Gelap, Terang, Ungu Malam, AMOLED, Kontras Tinggi, Biru Laut, Hijau Hutan, Mawar, Custom (editor warna hex) + foto latar
 - **Swipe typing**: geser jari melewati huruf. Lintasan dipetakan ke posisi tombol aktual (split, landscape, ukuran tombol), kandidat dicari di kamus
   dan diperingkat dengan bentuk lintasan + frekuensi + kata sebelumnya + kata yang kamu pelajari. Kata terbaik dimasukkan sekali, 2 alternatif muncul di bar saran,
   Hapus tepat setelahnya menghapus seluruh kata. Jejak ringan hanya selama gesture; lintasan tidak disimpan. Nonaktif di kolom sandi/email/URL; bisa dimatikan di pengaturan.
@@ -27,7 +27,34 @@ Lokal: `gradle assembleDebug` (JDK 17, Gradle 8.9+).
 Buka aplikasi > "Aktifkan keyboard" > "Pilih keyboard".
 
 ## Berikutnya
-Kamus yang lebih kaya (mis. KBBI berlisensi terbuka bila ada), swipe dengan model yang dilatih dari gesture nyata, input suara offline, ikon vektor, mode melayang/satu tangan.
+Kamus yang lebih kaya (mis. KBBI berlisensi terbuka bila ada), swipe dengan model yang dilatih dari gesture nyata, input suara offline, ikon vektor, mode melayang, popup huruf beraksen saat tombol ditahan, urutan toolbar yang bisa diatur.
+
+## Pengaturan realtime (0.5.0)
+Perubahan pengaturan langsung diterapkan ke keyboard yang sedang aktif, tanpa menutup-membuka keyboard atau memulai ulang aplikasi.
+- **Jalur state**: `Prefs` (SharedPreferences) -> `Prefs.observe` -> `ChangeBatcher` (menggabungkan perubahan beruntun jadi satu pemrosesan) -> `SettingEffects` (menentukan apa yang perlu dilakukan: gambar ulang, bangun ulang panel, segarkan saran, hitung ulang kapital, atau tidak perlu apa pun karena nilai dibaca saat dipakai) -> `KeyboardService.applyAll()`.
+- Layar pengaturan dan layanan keyboard berjalan di proses yang sama dan berbagi instance SharedPreferences, jadi satu pemantau cukup. Layar pengaturan juga memantau perubahan dari keyboard (tombol split, ganti bahasa) dan memperbarui kontrolnya.
+- Setiap kunci pengaturan didaftarkan di `PrefKeys` dan **wajib** punya aturan di `SettingEffects`; tes gagal bila ada pengaturan baru yang lupa diberi aturan, sehingga tidak ada pengaturan yang diam-diam butuh restart.
+- Cache yang diperbaiki: foto latar di-cache dengan kunci (waktu ubah berkas, ukuran, revisi `bg_rev`); `WordStore` kini satu instance bersama (sebelumnya keyboard dan pengaturan punya cache sendiri-sendiri sehingga "hapus kata yang dipelajari" bisa hidup lagi).
+- Sentuhan yang sedang berlangsung tidak dibatalkan saat hanya gaya yang berubah (hanya bila susunan tombol berubah).
+- Pengaturan baru mengikuti pola ini: tambahkan kunci di `PrefKeys`, properti di `Prefs`, aturan di `SettingEffects` dan `SettingsBackup.kinds`.
+
+## Ukuran dan bentuk (0.5.0)
+- Ukuran: tinggi tombol, lebar keyboard 60-100% dengan posisi kiri/tengah/kanan (mode satu tangan), jarak dari bawah layar, ukuran huruf tombol.
+- Bentuk: preset Kotak/Membulat/Kapsul dan kelengkungan sudut bebas, jarak antartombol mendatar/menurun, bayangan bawah tombol, pratinjau tombol saat ditekan.
+- Pratinjau langsung di layar pengaturan memakai `KeyboardView` dan `KeyboardSetup` yang sama dengan keyboard asli. Tombol **Ubah ukuran** di toolbar membuka mode ubah ukuran di atas keyboard aktif (tarik pegangan untuk tinggi, tombol untuk lebar dan posisi).
+- Tinggi total tetap dibatasi sekitar 56% tinggi layar agar kolom teks terlihat.
+
+## Fitur lain di 0.5.0
+- Susunan huruf QWERTY, QWERTZ, AZERTY, Colemak (simbol tahan mengikuti posisi tombol).
+- Mode penyamaran: tidak mempelajari kata, tidak menyimpan email, tidak mencatat clipboard.
+- Kamus pribadi: cari, hapus, dan tambah kata yang dipelajari. Pintasan teks (ketik pintasan lalu spasi diganti teks panjang; Hapus membatalkan).
+- Hapus otomatis riwayat clipboard (1 jam sampai 7 hari; yang disematkan dikecualikan).
+- Cadangan pengaturan (ekspor/impor JSON dengan validasi tipe; kata, clipboard, email, foto latar tidak ikut), setel ulang pengaturan, hapus semua data pribadi.
+- Kekuatan getar dan suara ketukan (bunyi bawaan sistem, mengikuti pengaturan Suara sentuh Android). Izin `VIBRATE` (izin biasa, tanpa dialog) hanya dipakai untuk kekuatan getar; pada "Ikuti sistem" izin tidak dipakai.
+- Aksesibilitas: setiap tombol menjadi simpul TalkBack dengan nama Indonesia (mis. "huruf kapital A", "Hapus"); tema Kontras Tinggi; ukuran huruf tombol bisa diperbesar.
+
+## Batasan yang diketahui
+Belum diverifikasi di perangkat/emulator oleh pengembang fitur ini (hanya build dan tes lewat CI): gambar popup di baris atas (butuh `clipChildren=false` pada induk), geseran pegangan ubah ukuran, dan perilaku TalkBack. Mohon dicoba di perangkat nyata dan laporkan bila ada yang janggal.
 
 ## Tampilan (0.4.0)
 - Semua ikon antarmuka (toolbar, tombol shift/hapus/enter/globe, panah, tab, panel) adalah ikon buatan sendiri yang digambar dengan Canvas (`view/Icons.kt`), bukan emoji dan bukan glyph font, sehingga sama di semua perangkat. Emoji hanya muncul sebagai isi panel emoji untuk diketik; tab kategori emoji berupa teks.
@@ -38,5 +65,5 @@ Kamus yang lebih kaya (mis. KBBI berlisensi terbuka bila ada), swipe dengan mode
 - Data pengguna (kata yang dipelajari, clipboard, email) tidak ikut pencadangan otomatis Android.
 
 ## Tes
-`gradle testDebugUnitTest` (lokal) atau tab Actions. Tes memakai kamus asli dari aset dan gesture sintetis; tidak butuh internet.
+`gradle testDebugUnitTest` (lokal) atau tab Actions. Tes logika murni memakai kamus asli dari aset dan gesture sintetis. `RealtimeFlowTest` memakai Robolectric (mengunduh android-all saat pertama kali dijalankan) untuk menguji alur SharedPreferences -> pemantau, reset/impor, cache latar, dan penyimpanan bersama dengan Context Android sungguhan.
 Angka akurasi dari gesture sintetis hanyalah pagar regresi, bukan jaminan pada jari nyata.
