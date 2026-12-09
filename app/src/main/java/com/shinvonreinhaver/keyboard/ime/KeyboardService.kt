@@ -20,15 +20,18 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.shinvonreinhaver.keyboard.data.ChangeBatcher
 import com.shinvonreinhaver.keyboard.data.ClipboardStore
+import com.shinvonreinhaver.keyboard.data.Effect
 import com.shinvonreinhaver.keyboard.data.EmailStore
 import com.shinvonreinhaver.keyboard.data.Prefs
+import com.shinvonreinhaver.keyboard.data.SettingEffects
 import com.shinvonreinhaver.keyboard.data.WordStore
 import com.shinvonreinhaver.keyboard.layout.FieldKind
 import com.shinvonreinhaver.keyboard.layout.Key
+import com.shinvonreinhaver.keyboard.layout.KeyboardMetrics
 import com.shinvonreinhaver.keyboard.layout.KeyType
 import com.shinvonreinhaver.keyboard.layout.Layer
-import com.shinvonreinhaver.keyboard.layout.Layouts
 import com.shinvonreinhaver.keyboard.settings.SettingsActivity
 import com.shinvonreinhaver.keyboard.lexicon.LanguageData
 import com.shinvonreinhaver.keyboard.suggest.EmailSuggester
@@ -45,14 +48,17 @@ import com.shinvonreinhaver.keyboard.view.roundedBg
 import com.shinvonreinhaver.keyboard.view.setCappedSp
 import com.shinvonreinhaver.keyboard.view.withAlpha
 import com.shinvonreinhaver.keyboard.view.EmojiPanelView
+import com.shinvonreinhaver.keyboard.view.KeyboardSetup
 import com.shinvonreinhaver.keyboard.view.KeyboardView
+import com.shinvonreinhaver.keyboard.view.ResizeOverlayView
 import com.shinvonreinhaver.keyboard.view.TranslatePanelView
 import com.shinvonreinhaver.keyboard.view.dpi
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 class KeyboardService : InputMethodService(), KeyboardView.Listener,
-    EditPanelView.Host, EmojiPanelView.Host, ClipboardPanelView.Host, TranslatePanelView.Host {
+    EditPanelView.Host, EmojiPanelView.Host, ClipboardPanelView.Host, TranslatePanelView.Host,
+    ResizeOverlayView.Host {
 
     private lateinit var prefs: Prefs
     private lateinit var emails: EmailStore
@@ -75,8 +81,15 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     private class Undo(val original: String, val corrected: String, val trailing: String)
     private var lastCorrection: Undo? = null
 
+    // Pantau perubahan pengaturan: perubahan beruntun digabung, lalu keyboard aktif diperbarui seketika (tanpa restart).
+    private var prefsSub: Prefs.Subscription? = null
+    private val changes = ChangeBatcher({ mainHandler.post(it) }, { keys -> onPrefsChanged(keys) })
+    private var panelFactory: (() -> View)? = null
+    private var panelOverKeyboard = false
+
     private var root: LinearLayout? = null
     private var toolbar: LinearLayout? = null
+    private var toolbarScroll: HorizontalScrollView? = null
     private var suggestionBar: LinearLayout? = null
     private val slots = ArrayList<TextView>()
     private var container: FrameLayout? = null
@@ -117,9 +130,13 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
             .addPrimaryClipChangedListener(clipListener)
         ensureLoaded(prefs.lang)
+        prefsSub = prefs.observe { key -> mainHandler.post { changes.offer(key) } }
     }
 
     override fun onDestroy() {
+        prefsSub?.close()
+        prefsSub = null
+        changes.cancel()
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
             .removePrimaryClipChangedListener(clipListener)
         words.flush()
@@ -135,7 +152,14 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
 
         // toolbar: ikon custom berbobot sama, tanpa scroll (semua aksi terlihat)
         val tb = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        r.addView(tb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)))
+        // bila semua ikon tidak muat (layar sempit / keyboard dipersempit), toolbar bisa digeser
+        val tbScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isFillViewport = true
+        }
+        tbScroll.addView(tb, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        r.addView(tbScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(KeyboardMetrics.TOOLBAR_DP)))
 
         val sb = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -163,7 +187,11 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         cont.addView(kv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         r.addView(cont, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(212f)))
 
-        root = r; toolbar = tb; suggestionBar = sb; container = cont; keyboardView = kv
+        root = r; toolbar = tb; toolbarScroll = tbScroll; suggestionBar = sb; container = cont; keyboardView = kv
+        // lebar sebenarnya baru diketahui setelah layout: sesuaikan posisi keyboard dan toolbar
+        r.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft) r.post { applyInsets(); rebuildToolbar() }
+        }
         applyAll()
         return r
     }
@@ -226,60 +254,90 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
 
         kv.swipeEnabled = prefs.swipeTyping && !sensitive && fieldKind == FieldKind.NORMAL && layer == Layer.LETTERS
         ensureLoaded(prefs.lang)
-        val rows = if (prefs.numberRow) 5 else 4
-        // tinggi total (toolbar 40 + saran 40 + tombol) dibatasi ~56% tinggi layar agar kolom teks tetap terlihat
-        val dm = resources.displayMetrics
-        val screenDp = dm.heightPixels / dm.density
-        val maxKeyDp = (screenDp * 0.56f - 80f - 8f) / rows
-        val keyDp = minOf(prefs.keyHeight.toFloat(), maxKeyDp).coerceAtLeast(MIN_KEY_DP)
-        container?.layoutParams?.height = dpi(rows * keyDp + 8f)
+
+        // tinggi area tombol (dibatasi ~56% tinggi layar agar kolom teks tetap terlihat)
+        container?.layoutParams?.height = dpi(KeyboardSetup.gridHeightDp(this, prefs))
         container?.requestLayout()
+        applyInsets()
 
         rebuildToolbar()
         refreshSuggestionColors()
 
-        val kind = fieldKind
-        val el = enterIcon()
-        val layout = when (layer) {
-            Layer.LETTERS -> Layouts.letters(kind, prefs.numberRow, el)
-            Layer.SYMBOLS1 -> Layouts.symbols1(kind, el)
-            Layer.SYMBOLS2 -> Layouts.symbols2(kind, el)
-        }
         kv.configure(
-            layout, theme, prefs.effectiveSplit(this), prefs.splitGap, prefs.hints, prefs.keyAlpha,
-            prefs.longPressMs, layer == Layer.LETTERS, shift,
-            if (prefs.lang == "id") "Indonesia" else "English"
+            KeyboardSetup.layout(prefs, layer, fieldKind, enterIcon()),
+            KeyboardSetup.style(this, prefs, theme),
+            layer == Layer.LETTERS, shift, KeyboardSetup.spaceLabel(prefs)
         )
     }
 
     private fun refreshKeyboard() = applyAll()
 
+    /** Menerapkan perubahan pengaturan ke keyboard yang sedang aktif. Dipanggil sekali per kumpulan perubahan. */
+    private fun onPrefsChanged(keys: Set<String?>) {
+        val effects = SettingEffects.effectsOf(keys)
+        if (Effect.VISUAL in effects) applyAll()
+        if (Effect.PANEL in effects) rebuildActivePanel()
+        if (Effect.CAPS in effects) autoCap()
+        if (Effect.SUGGEST in effects || Effect.VISUAL in effects) updateSuggestions()
+    }
+
+    private fun rebuildActivePanel() {
+        val factory = panelFactory ?: return
+        if (activePanel == null) return
+        showPanel(panelOverKeyboard, factory)
+    }
+
+    private fun totalWidthPx(): Int {
+        val r = root
+        return if (r != null && r.width > 0) r.width else resources.displayMetrics.widthPixels
+    }
+
+    /** Lebar dan posisi keyboard (mode satu tangan) serta jarak dari bawah layar. */
+    private fun applyInsets() {
+        val r = root ?: return
+        val (left, right) = KeyboardMetrics.horizontalInsets(totalWidthPx(), prefs.kbWidthPct, prefs.kbAlign)
+        val bottom = dpi(prefs.bottomOffset.toFloat())
+        if (r.paddingLeft != left || r.paddingRight != right || r.paddingBottom != bottom) r.setPadding(left, 0, right, bottom)
+    }
+
+    private class ToolItem(val icon: Icon, val desc: String, val active: Boolean, val action: () -> Unit)
+
     private fun rebuildToolbar() {
         val tb = toolbar ?: return
         tb.removeAllViews()
-        fun btn(icon: Icon, desc: String, active: Boolean = false, action: () -> Unit) {
+        val split = prefs.effectiveSplit(this)
+        val items = listOf(
+            ToolItem(Icon.EMOJI, "Emoji", false) { showPanel { EmojiPanelView(this, this) } },
+            ToolItem(Icon.CLIPBOARD, "Riwayat clipboard", false) { showPanel { ClipboardPanelView(this, this, clips) } },
+            ToolItem(Icon.EDIT, "Pengeditan teks", false) { showPanel { EditPanelView(this, this) } },
+            ToolItem(Icon.TRANSLATE, "Terjemahkan", false) { showPanel { TranslatePanelView(this, this, prefs) } },
+            ToolItem(Icon.SPLIT, if (split) "Matikan keyboard terpisah" else "Nyalakan keyboard terpisah", split) {
+                prefs.splitMode = !prefs.splitMode
+            },
+            ToolItem(Icon.RESIZE, "Ubah ukuran keyboard", false) {
+                showPanel(overKeyboard = true) { ResizeOverlayView(this, this, prefs) }
+            },
+            ToolItem(Icon.UNDO, "Urungkan", false) { sendCtrl(KeyEvent.KEYCODE_Z, false) },
+            ToolItem(Icon.REDO, "Ulangi", false) { sendCtrl(KeyEvent.KEYCODE_Z, true) },
+            ToolItem(Icon.SETTINGS, "Pengaturan ShinKey", false) {
+                startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        )
+        val minItem = dpi(44f)
+        val (l, rt) = KeyboardMetrics.horizontalInsets(totalWidthPx(), prefs.kbWidthPct, prefs.kbAlign)
+        val fits = items.size * minItem <= totalWidthPx() - l - rt
+        for (item in items) {
             tb.addView(IconView(this).apply {
-                this.icon = icon
-                tint = if (active) theme.accent else theme.text
+                icon = item.icon
+                tint = if (item.active) theme.accent else theme.text
                 pressedColor = withAlpha(theme.text, 28)
                 iconDp = 22f
-                contentDescription = desc
-                setOnClickListener { haptic(); action() }
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+                contentDescription = item.desc
+                setOnClickListener { haptic(); item.action() }
+            }, if (fits) LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            else LinearLayout.LayoutParams(minItem, ViewGroup.LayoutParams.MATCH_PARENT))
         }
-        val split = prefs.effectiveSplit(this)
-        btn(Icon.EMOJI, "Emoji") { showPanel(EmojiPanelView(this, this)) }
-        btn(Icon.CLIPBOARD, "Riwayat clipboard") { showPanel(ClipboardPanelView(this, this, clips)) }
-        btn(Icon.EDIT, "Pengeditan teks") { showPanel(EditPanelView(this, this)) }
-        btn(Icon.TRANSLATE, "Terjemahkan") { showPanel(TranslatePanelView(this, this, prefs)) }
-        btn(Icon.SPLIT, if (split) "Matikan keyboard terpisah" else "Nyalakan keyboard terpisah", split) {
-            prefs.splitMode = !prefs.splitMode; applyAll()
-        }
-        btn(Icon.UNDO, "Urungkan") { sendCtrl(KeyEvent.KEYCODE_Z, false) }
-        btn(Icon.REDO, "Ulangi") { sendCtrl(KeyEvent.KEYCODE_Z, true) }
-        btn(Icon.SETTINGS, "Pengaturan ShinKey") {
-            startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
+        if (fits) toolbarScroll?.scrollTo(0, 0)
     }
 
     private fun refreshSuggestionColors() {
@@ -302,9 +360,18 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         }
     }
 
-    private fun showPanel(panel: View) {
+    /**
+     * Tampilkan panel di area tombol. [factory] disimpan agar panel bisa dibangun ulang saat tema berubah.
+     * Dengan [overKeyboard] keyboard tetap terlihat di bawah panel (dipakai mode ubah ukuran).
+     */
+    private fun showPanel(overKeyboard: Boolean = false, factory: () -> View) {
         val c = container ?: return
+        val kv = keyboardView ?: return
+        panelFactory = factory
+        panelOverKeyboard = overKeyboard
+        val panel = factory()
         c.removeAllViews()
+        if (overKeyboard) c.addView(kv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         c.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         activePanel = panel
     }
@@ -316,7 +383,11 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         c.removeAllViews()
         c.addView(kv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         activePanel = null
+        panelFactory = null
+        panelOverKeyboard = false
     }
+
+    override fun gridRows(): Int = KeyboardSetup.rows(prefs)
 
     override fun close() {
         showKeyboardPanel()
@@ -371,9 +442,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
                 if (viaHint) {
                     (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
                 } else {
-                    prefs.lang = if (prefs.lang == "id") "en" else "id"
-                    applyAll()
-                    updateSuggestions()
+                    prefs.lang = if (prefs.lang == "id") "en" else "id"   // observer menyegarkan label dan saran
                 }
                 return
             }
@@ -749,9 +818,5 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     override fun commitClip(text: String) {
         currentInputConnection?.commitText(text, 1)
         close()
-    }
-
-    private companion object {
-        const val MIN_KEY_DP = 32f
     }
 }

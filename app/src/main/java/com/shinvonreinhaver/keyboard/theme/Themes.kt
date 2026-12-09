@@ -98,11 +98,38 @@ object Themes {
 
     fun bgFile(context: Context) = File(context.filesDir, "bg.jpg")
 
-    fun loadBackground(context: Context, prefs: Prefs): Bitmap? {
-        if (!prefs.useBgImage) return null
-        val f = bgFile(context)
-        if (!f.exists()) return null
-        return try { BitmapFactory.decodeFile(f.absolutePath) } catch (_: Throwable) { null }
+    /** Foto latar dari cache; cache otomatis dimuat ulang bila berkas atau [Prefs.bgRev] berubah. */
+    fun loadBackground(context: Context, prefs: Prefs): Bitmap? = BackgroundCache.get(context, prefs)
+}
+
+/**
+ * Cache foto latar. Tanpa cache, setiap geseran slider memicu decode ulang foto (berat); dengan cache yang
+ * tidak pernah dibatalkan, foto lama tetap dipakai. Kunci cache = waktu ubah + ukuran berkas + [Prefs.bgRev].
+ */
+object BackgroundCache {
+    private var key: String? = null
+    private var bitmap: Bitmap? = null
+
+    @Synchronized
+    fun get(context: Context, prefs: Prefs): Bitmap? {
+        val f = Themes.bgFile(context)
+        if (!prefs.useBgImage || !f.exists()) {
+            key = null
+            bitmap = null          // lepaskan memori saat foto tidak dipakai
+            return null
+        }
+        val k = "${f.lastModified()}:${f.length()}:${prefs.bgRev}"
+        if (k == key) return bitmap
+        val decoded = try { BitmapFactory.decodeFile(f.absolutePath) } catch (_: Throwable) { null }
+        key = k
+        bitmap = decoded
+        return decoded
+    }
+
+    @Synchronized
+    fun invalidate() {
+        key = null
+        bitmap = null
     }
 }
 

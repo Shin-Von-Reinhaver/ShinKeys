@@ -15,6 +15,8 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.ViewGroup
@@ -28,14 +30,19 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import com.shinvonreinhaver.keyboard.data.ChangeBatcher
 import com.shinvonreinhaver.keyboard.data.EmailStore
 import com.shinvonreinhaver.keyboard.data.Prefs
 import com.shinvonreinhaver.keyboard.data.WordStore
+import com.shinvonreinhaver.keyboard.layout.KeyboardMetrics
+import com.shinvonreinhaver.keyboard.theme.BackgroundCache
 import com.shinvonreinhaver.keyboard.theme.Themes
+import com.shinvonreinhaver.keyboard.view.KeyboardPreviewView
 import com.shinvonreinhaver.keyboard.view.PanelUi
 import com.shinvonreinhaver.keyboard.view.dpi
 import com.shinvonreinhaver.keyboard.view.roundedBg
 import com.shinvonreinhaver.keyboard.view.withAlpha
+import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.max
 
@@ -52,6 +59,14 @@ class SettingsActivity : Activity() {
     private lateinit var themeInfo: TextView
     private lateinit var swatchRow: LinearLayout
     private var card: LinearLayout? = null
+    private var preview: KeyboardPreviewView? = null
+
+    /** Penyegar kontrol: dipanggil setiap pengaturan berubah, dari mana pun (layar ini atau keyboard aktif). */
+    private val bound = ArrayList<() -> Unit>()
+    private var syncing = false
+    private var prefsSub: Prefs.Subscription? = null
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private val batcher = ChangeBatcher({ uiHandler.post(it) }, { syncAll() })
 
     private val reqImage = 11
     private val reqAccount = 12
@@ -78,9 +93,34 @@ class SettingsActivity : Activity() {
         build()
     }
 
+    override fun onStart() {
+        super.onStart()
+        // keyboard aktif bisa mengubah pengaturan (tombol split, ganti bahasa); tampilan layar ini ikut diperbarui
+        prefsSub?.close()
+        prefsSub = prefs.observe { key -> uiHandler.post { batcher.offer(key) } }
+        syncAll()
+    }
+
+    override fun onStop() {
+        prefsSub?.close()
+        prefsSub = null
+        batcher.cancel()
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         if (::statusView.isInitialized) statusView.text = statusText()
+        if (::emailBox.isInitialized) renderEmails()   // keyboard bisa menyimpan email baru selagi layar ini di belakang
+    }
+
+    /** Selaraskan semua kontrol, pratinjau, dan penanda tema dengan nilai pengaturan saat ini. */
+    private fun syncAll() {
+        if (!::root.isInitialized) return
+        syncing = true
+        try { for (b in bound.toList()) b() } finally { syncing = false }
+        if (::themeInfo.isInitialized) refreshThemeUi()
+        preview?.show(prefs)
     }
 
     private fun statusText(): String {
@@ -184,8 +224,9 @@ class SettingsActivity : Activity() {
                 intArrayOf(withAlpha(pal.accent, 110), withAlpha(pal.text2, 70))
             )
             contentDescription = label
-            setOnCheckedChangeListener { _, v -> set(v) }
+            setOnCheckedChangeListener { _, v -> if (!syncing) set(v) }
         }
+        bound += { sw.isChecked = get() }
         line.addView(titleDesc(label, desc), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dpi(12f) })
         line.addView(sw)
         line.isClickable = true
@@ -203,7 +244,8 @@ class SettingsActivity : Activity() {
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         head.addView(value)
         box.addView(head)
-        box.addView(SeekBar(this).apply {
+        val seek = SeekBar(this)
+        box.addView(seek.apply {
             max = maxV - min
             progress = get() - min
             progressTintList = ColorStateList.valueOf(pal.accent)
@@ -219,7 +261,59 @@ class SettingsActivity : Activity() {
                 override fun onStopTrackingTouch(s: SeekBar) {}
             })
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)))
+        bound += {
+            val v = get().coerceIn(min, maxV)
+            seek.progress = v - min
+            show(v)
+        }
         row(box)
+    }
+
+    /** Pilihan tunggal berupa deretan tombol (mis. Kiri / Tengah / Kanan). [get] = indeks terpilih, -1 bila tidak ada. */
+    private fun segmentRow(label: String, options: List<String>, get: () -> Int, onPick: (Int) -> Unit) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dpi(12f), 0, dpi(10f)) }
+        box.addView(TextView(this).apply { text = label; textSize = 16f; setTextColor(pal.text) })
+        val line = LinearLayout(this).apply { setPadding(0, dpi(8f), 0, 0) }
+        val views = ArrayList<TextView>()
+        options.forEachIndexed { i, name ->
+            val b = TextView(this).apply {
+                text = name
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTypeface(typeface, Typeface.BOLD)
+                minimumHeight = dpi(44f)
+                isClickable = true
+                isFocusable = true
+                contentDescription = "$label: $name"
+                setOnClickListener { onPick(i) }
+            }
+            views += b
+            line.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(dpi(3f), 0, dpi(3f), 0)
+            })
+        }
+        fun paint() {
+            val sel = get()
+            views.forEachIndexed { i, b ->
+                val on = i == sel
+                b.setTextColor(if (on) pal.onAccent else pal.accent)
+                b.background = roundedBg(if (on) pal.accent else withAlpha(pal.accent, 28), dpi(12f).toFloat())
+            }
+        }
+        paint()
+        bound += { paint() }
+        box.addView(line)
+        row(box)
+    }
+
+    private fun subheading(t: String) {
+        row(TextView(this).apply {
+            text = t
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(pal.text2)
+            setPadding(0, dpi(14f), 0, dpi(2f))
+        })
     }
 
     /** Pratinjau tema: latar, dua baris tombol, dan titik aksen; dipilih = garis tepi aksen. */
@@ -309,24 +403,11 @@ class SettingsActivity : Activity() {
 
         section("Tema dan tampilan", "Pilih tema, atur warna sendiri, atau pakai foto latar.")
         themePicker()
-        text("Warna Custom: isi kode hex lalu tekan Terapkan (contoh #14002E). Teks yang kontrasnya terlalu rendah dikoreksi otomatis agar tetap terbaca.", 13f)
-        val bg = colorField("Latar", prefs.customBg)
-        val key = colorField("Tombol", prefs.customKey)
-        val txt = colorField("Teks", prefs.customText)
-        val acc = colorField("Aksen", prefs.customAccent)
-        button("Terapkan warna custom") {
-            val fields = listOf(bg, key, txt, acc)
-            if (fields.any { runCatching { Color.parseColor(it.text.toString().trim()) }.isFailure }) {
-                Toast.makeText(this, "Ada kode warna yang tidak valid", Toast.LENGTH_SHORT).show()
-            } else {
-                prefs.customBg = bg.text.toString().trim()
-                prefs.customKey = key.text.toString().trim()
-                prefs.customText = txt.text.toString().trim()
-                prefs.customAccent = acc.text.toString().trim()
-                prefs.themeIndex = 4
-                refreshThemeUi()
-            }
-        }
+        text("Warna Custom: ketik kode hex (contoh #14002E); keyboard langsung berubah begitu kodenya valid. Teks yang kontrasnya terlalu rendah dikoreksi otomatis agar tetap terbaca.", 13f)
+        colorField("Latar", prefs.customBg) { prefs.customBg = it }
+        colorField("Tombol", prefs.customKey) { prefs.customKey = it }
+        colorField("Teks", prefs.customText) { prefs.customText = it }
+        colorField("Aksen", prefs.customAccent) { prefs.customAccent = it }
         button("Pilih foto latar") {
             startActivityForResult(
                 Intent(Intent.ACTION_OPEN_DOCUMENT).apply { type = "image/*"; addCategory(Intent.CATEGORY_OPENABLE) },
@@ -334,8 +415,10 @@ class SettingsActivity : Activity() {
             )
         }
         button("Hapus foto latar", danger = true) {
-            prefs.useBgImage = false
             Themes.bgFile(this).delete()
+            BackgroundCache.invalidate()
+            prefs.useBgImage = false
+            prefs.touchBackground()
         }
         seekRow("Gelapkan foto latar", 0, 90, "%", { prefs.bgDim }, { prefs.bgDim = it })
         seekRow("Kepekatan tombol", 10, 100, "%", { prefs.keyAlpha }, { prefs.keyAlpha = it })
@@ -346,8 +429,29 @@ class SettingsActivity : Activity() {
         seekRow("Lebar celah split", 4, 30, "%", { prefs.splitGap }, { prefs.splitGap = it })
         switchRow("Simbol kecil di tombol", "Tahan tombol untuk mengetik simbol atau angka kecil di pojok kanan atas.", { prefs.hints }, { prefs.hints = it })
         switchRow("Baris angka di atas", null, { prefs.numberRow }, { prefs.numberRow = it })
-        seekRow("Tinggi tombol", 40, 70, "dp", { prefs.keyHeight }, { prefs.keyHeight = it })
         text("Di layar pendek atau mode landscape, tinggi tombol dikecilkan otomatis agar kolom teks tetap terlihat.", 13f)
+
+        section("Ukuran dan bentuk", "Semua perubahan langsung terlihat di pratinjau ini dan di keyboard yang sedang aktif. Di keyboard, tombol Ubah ukuran pada toolbar juga bisa dipakai.")
+        val pv = KeyboardPreviewView(this)
+        preview = pv
+        val holder = LinearLayout(this).apply { setPadding(0, dpi(10f), 0, dpi(6f)) }
+        holder.addView(pv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        row(holder)
+        subheading("Ukuran")
+        seekRow("Tinggi tombol", KeyboardMetrics.KEY_HEIGHT_MIN, KeyboardMetrics.KEY_HEIGHT_MAX, "dp", { prefs.keyHeight }, { prefs.keyHeight = it })
+        seekRow("Lebar keyboard", KeyboardMetrics.WIDTH_MIN, KeyboardMetrics.WIDTH_MAX, "%", { prefs.kbWidthPct }, { prefs.kbWidthPct = it })
+        segmentRow("Posisi keyboard (untuk satu tangan)", listOf("Kiri", "Tengah", "Kanan"), { prefs.kbAlign }, { prefs.kbAlign = it })
+        seekRow("Jarak dari bawah layar", 0, 48, "dp", { prefs.bottomOffset }, { prefs.bottomOffset = it })
+        seekRow("Ukuran huruf tombol", 70, 140, "%", { prefs.fontScale }, { prefs.fontScale = it })
+        button("Setel ulang ukuran") { prefs.resetSize() }
+        subheading("Bentuk")
+        segmentRow("Bentuk tombol", listOf("Kotak", "Membulat", "Kapsul"), { KeyboardMetrics.cornerPreset(prefs.keyCorner) },
+            { prefs.keyCorner = KeyboardMetrics.cornerOfPreset(it) })
+        seekRow("Kelengkungan sudut", 0, 100, "%", { prefs.keyCorner }, { prefs.keyCorner = it })
+        seekRow("Jarak antartombol (mendatar)", 0, 14, "dp", { prefs.keyGapH }, { prefs.keyGapH = it })
+        seekRow("Jarak antartombol (menurun)", 0, 16, "dp", { prefs.keyGapV }, { prefs.keyGapV = it })
+        switchRow("Bayangan di bawah tombol", "Beri kesan tombol timbul.", { prefs.keyLip }, { prefs.keyLip = it })
+        button("Setel ulang bentuk") { prefs.resetShape() }
 
         section("Mengetik")
         switchRow("Getar saat mengetik", null, { prefs.vibrate }, { prefs.vibrate = it })
@@ -381,10 +485,11 @@ class SettingsActivity : Activity() {
 
         section("Privasi dan tentang")
         text("Semua data (kata yang dipelajari, clipboard, email) hanya disimpan di perangkat ini dan tidak ikut pencadangan otomatis. ShinKey tidak memakai telemetri dan tidak mengirim ketikan ke server. Terjemahan berjalan di perangkat; internet hanya dipakai sekali untuk mengunduh model bahasa.", 13f)
-        text("Versi 0.4.0. Sumber dan lisensi kamus: DATA_LICENSES.md di repository.", 13f)
+        text("Versi 0.5.0. Sumber dan lisensi kamus: DATA_LICENSES.md di repository.", 13f)
     }
 
-    private fun colorField(label: String, value: String): EditText {
+    /** Kolom kode warna. Begitu kodenya valid, [onValid] dipanggil dan tema Custom dipakai: keyboard berubah seketika. */
+    private fun colorField(label: String, value: String, onValid: (String) -> Unit): EditText {
         val f = EditText(this).apply {
             hint = label; setText(value); setSingleLine()
             setTextColor(pal.text); setHintTextColor(pal.text2)
@@ -399,7 +504,13 @@ class SettingsActivity : Activity() {
         }
         paintChip()
         f.addTextChangedListener(object : android.text.TextWatcher {
-            override fun afterTextChanged(s: android.text.Editable?) = paintChip()
+            override fun afterTextChanged(s: android.text.Editable?) {
+                paintChip()
+                val t = s?.toString()?.trim().orEmpty()
+                if (syncing || runCatching { Color.parseColor(t) }.isFailure) return
+                onValid(t)
+                prefs.themeIndex = 4
+            }
             override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
             override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
         })
@@ -472,8 +583,17 @@ class SettingsActivity : Activity() {
                 Toast.makeText(this, "Gambar tidak bisa dibaca", Toast.LENGTH_SHORT).show()
                 return
             }
-            FileOutputStream(Themes.bgFile(this)).use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
+            // tulis ke berkas sementara lalu ganti nama, supaya keyboard tidak pernah membaca foto yang setengah jadi
+            val tmp = File(filesDir, "bg.tmp")
+            FileOutputStream(tmp).use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
+            val target = Themes.bgFile(this)
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+            BackgroundCache.invalidate()
             prefs.useBgImage = true
+            prefs.touchBackground()    // memicu keyboard aktif memuat foto baru walau use_bg_image sudah true
             Toast.makeText(this, "Foto latar disimpan", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             Toast.makeText(this, "Gagal menyimpan foto: ${e.message}", Toast.LENGTH_LONG).show()

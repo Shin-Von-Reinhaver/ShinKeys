@@ -21,7 +21,7 @@ enum class Icon {
     EMOJI, CLIPBOARD, EDIT, TRANSLATE, SPLIT, UNDO, REDO, SETTINGS,
     BACK, CLOSE, SWAP, PIN, CLOCK, CHECK,
     ARROW_LEFT, ARROW_RIGHT, ARROW_UP, ARROW_DOWN, HOME, END,
-    SHIFT, CAPS, BACKSPACE, GLOBE, ENTER, SEARCH, SEND, NEXT
+    SHIFT, CAPS, BACKSPACE, GLOBE, ENTER, SEARCH, SEND, NEXT, RESIZE
 }
 
 class IconPainter {
@@ -204,6 +204,13 @@ class IconPainter {
             Icon.NEXT -> {
                 line(canvas, 5f, 12f, 19f, 12f)
                 poly(canvas, false, 13f, 6f, 19f, 12f, 13f, 18f)
+            }
+            Icon.RESIZE -> {                      // panah naik-turun dengan garis pegangan
+                line(canvas, 12f, 4f, 12f, 20f)
+                poly(canvas, false, 8f, 8f, 12f, 4f, 16f, 8f)
+                poly(canvas, false, 8f, 16f, 12f, 20f, 16f, 16f)
+                line(canvas, 3.5f, 12f, 8f, 12f)
+                line(canvas, 16f, 12f, 20.5f, 12f)
             }
         }
     }

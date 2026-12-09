@@ -1,0 +1,54 @@
+package com.shinvonreinhaver.keyboard.data
+
+/**
+ * Apa yang harus dilakukan keyboard aktif saat sebuah pengaturan berubah.
+ * VISUAL  = hitung ulang tema, ukuran, bentuk, tata letak, toolbar (satu kali `applyAll`).
+ * PANEL   = bangun ulang panel yang sedang terbuka (warna panel mengikuti tema).
+ * SUGGEST = segarkan bar saran.
+ * CAPS    = hitung ulang huruf kapital otomatis.
+ * LIVE    = dibaca setiap kali dipakai, sehingga langsung berlaku tanpa tindakan tambahan.
+ */
+enum class Effect { VISUAL, PANEL, SUGGEST, CAPS, LIVE }
+
+object SettingEffects {
+    private val visual = setOf(Effect.VISUAL)
+    private val theme = setOf(Effect.VISUAL, Effect.PANEL)
+    private val suggest = setOf(Effect.SUGGEST)
+    private val live = setOf(Effect.LIVE)
+
+    private val table: Map<String, Set<Effect>> = mapOf(
+        PrefKeys.SPLIT to visual, PrefKeys.AUTO_SPLIT to visual, PrefKeys.SPLIT_GAP to visual,
+        PrefKeys.HINTS to visual, PrefKeys.NUMBER_ROW to visual, PrefKeys.KEY_HEIGHT to visual,
+        PrefKeys.LONG_PRESS_MS to visual,
+        PrefKeys.KB_WIDTH_PCT to visual, PrefKeys.KB_ALIGN to visual, PrefKeys.BOTTOM_OFFSET to visual,
+        PrefKeys.FONT_SCALE to visual, PrefKeys.KEY_CORNER to visual, PrefKeys.KEY_GAP_H to visual,
+        PrefKeys.KEY_GAP_V to visual, PrefKeys.KEY_LIP to visual,
+        PrefKeys.VIBRATE to live, PrefKeys.AUTO_CAP to setOf(Effect.CAPS), PrefKeys.DOUBLE_SPACE to live,
+        PrefKeys.CLIPBOARD_ON to live,
+        PrefKeys.LANG to setOf(Effect.VISUAL, Effect.SUGGEST),
+        PrefKeys.TR_SOURCE to live, PrefKeys.TR_TARGET to live,
+        PrefKeys.WORD_SUGGEST to suggest, PrefKeys.LEARN_WORDS to live, PrefKeys.AUTO_CORRECT to live,
+        PrefKeys.SWIPE_TYPING to visual,
+        PrefKeys.EMAIL_SUGGEST to suggest, PrefKeys.EMAIL_LEARN to live, PrefKeys.EMAIL_EVERYWHERE to suggest,
+        PrefKeys.THEME_INDEX to theme, PrefKeys.CUSTOM_BG to theme, PrefKeys.CUSTOM_KEY to theme,
+        PrefKeys.CUSTOM_TEXT to theme, PrefKeys.CUSTOM_ACCENT to theme,
+        PrefKeys.USE_BG_IMAGE to visual, PrefKeys.BG_DIM to visual, PrefKeys.KEY_ALPHA to visual,
+        PrefKeys.BG_REV to visual
+    )
+
+    /** Efek untuk satu kunci; null bila kunci belum dikenal. */
+    fun forKey(key: String): Set<Effect>? = table[key]
+
+    /**
+     * Gabungan efek untuk sekumpulan kunci yang berubah. `null` berarti "semua berubah" (mis. prefs.clear()).
+     * Kunci tak dikenal diperlakukan konservatif (VISUAL + SUGGEST) supaya tidak pernah terlewat.
+     */
+    fun effectsOf(keys: Collection<String?>): Set<Effect> {
+        val out = HashSet<Effect>()
+        for (k in keys) {
+            if (k == null) { out += Effect.VISUAL; out += Effect.PANEL; out += Effect.SUGGEST; out += Effect.CAPS; continue }
+            out += table[k] ?: setOf(Effect.VISUAL, Effect.SUGGEST)
+        }
+        return out
+    }
+}

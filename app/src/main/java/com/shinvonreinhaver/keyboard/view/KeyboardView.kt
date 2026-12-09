@@ -17,6 +17,7 @@ import com.shinvonreinhaver.keyboard.layout.KeyType
 import com.shinvonreinhaver.keyboard.layout.Layout
 import com.shinvonreinhaver.keyboard.layout.Layouts
 import com.shinvonreinhaver.keyboard.layout.FieldKind
+import com.shinvonreinhaver.keyboard.layout.KeyboardStyle
 import com.shinvonreinhaver.keyboard.swipe.SwipeKey
 import com.shinvonreinhaver.keyboard.swipe.SwipeTracker
 import com.shinvonreinhaver.keyboard.theme.KbTheme
@@ -55,7 +56,7 @@ class KeyboardView(context: Context) : View(context) {
     private class KeyRect(val key: Key, val r: RectF)
 
     private var layout: Layout = Layouts.letters(FieldKind.NORMAL, false, Icon.ENTER)
-    private var theme: KbTheme = Themes.resolve(com.shinvonreinhaver.keyboard.data.Prefs(context))
+    private var theme: KbTheme = Themes.builtin(2)!!
     private var split = false
     private var gapPercent = 12
     private var showHints = true
@@ -64,6 +65,11 @@ class KeyboardView(context: Context) : View(context) {
     private var shiftState = 0
     private var lettersLayer = true
     private var spaceLabel = ""
+    private var cornerPct = 42
+    private var gapHDp = 5f
+    private var gapVDp = 7f
+    private var lip = true
+    private var fontScale = 1f
 
     init { contentDescription = "Keyboard ShinKey" }
 
@@ -82,21 +88,28 @@ class KeyboardView(context: Context) : View(context) {
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.RIGHT }
 
-    fun configure(
-        layout: Layout, theme: KbTheme, split: Boolean, gapPercent: Int, showHints: Boolean,
-        keyAlphaPct: Int, longPressMs: Int, lettersLayer: Boolean, shiftState: Int, spaceLabel: String
-    ) {
+    /**
+     * Terapkan susunan tombol dan gaya. Aman dipanggil kapan saja (mis. saat slider pengaturan digeser):
+     * sentuhan yang sedang berlangsung hanya dibatalkan bila susunan tombol benar-benar berubah.
+     */
+    fun configure(layout: Layout, style: KeyboardStyle, lettersLayer: Boolean, shiftState: Int, spaceLabel: String) {
+        val sameKeys = this.layout.signature == layout.signature && this.split == style.split
         this.layout = layout
-        this.theme = theme
-        this.split = split
-        this.gapPercent = gapPercent
-        this.showHints = showHints
-        this.keyAlphaPct = keyAlphaPct
-        this.longPressMs = longPressMs.toLong()
+        this.theme = style.theme
+        this.split = style.split
+        this.gapPercent = style.splitGapPct
+        this.showHints = style.showHints
+        this.keyAlphaPct = style.keyAlphaPct
+        this.longPressMs = style.longPressMs.toLong()
+        this.cornerPct = style.cornerPct
+        this.gapHDp = style.gapHDp
+        this.gapVDp = style.gapVDp
+        this.lip = style.lip
+        this.fontScale = style.fontScale
         this.lettersLayer = lettersLayer
         this.shiftState = shiftState
         this.spaceLabel = spaceLabel
-        cancelAll()
+        if (!sameKeys) cancelAll()
         rebuild()
         invalidate()
     }
@@ -218,12 +231,14 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        val radius = dp(9f)
-        val lip = dp(1.6f)
+        val lipPx = if (lip) dp(1.6f) else 0f
         for (kr in rects) {
             val k = kr.key
             faceRect.set(kr.r)
-            faceRect.inset(dp(2.5f), dp(3.5f))
+            faceRect.inset(dp(gapHDp) / 2f, dp(gapVDp) / 2f)
+            if (faceRect.width() <= 0f || faceRect.height() <= 0f) continue
+            // kelengkungan relatif terhadap tinggi tombol: 100% = kapsul, 0% = kotak
+            val radius = minOf(faceRect.height() / 2f * cornerPct / 100f, faceRect.width() / 2f)
             val pressed = isKeyPressed(kr)
             val shiftActive = k.type == KeyType.SHIFT && shiftState > 0
 
@@ -238,11 +253,13 @@ class KeyboardView(context: Context) : View(context) {
 
             // elevasi tipis: bibir gelap di bawah tombol; saat ditekan tombol turun sedikit
             if (!pressed) {
-                lipRect.set(faceRect.left, faceRect.top + lip, faceRect.right, faceRect.bottom + lip)
-                fill.color = withAlphaPct(Themes.shade(base, 0.35f), minOf(keyAlphaPct + 10, 100))
-                canvas.drawRoundRect(lipRect, radius, radius, fill)
+                if (lip) {
+                    lipRect.set(faceRect.left, faceRect.top + lipPx, faceRect.right, faceRect.bottom + lipPx)
+                    fill.color = withAlphaPct(Themes.shade(base, 0.35f), minOf(keyAlphaPct + 10, 100))
+                    canvas.drawRoundRect(lipRect, radius, radius, fill)
+                }
             } else {
-                faceRect.offset(0f, lip * 0.6f)
+                faceRect.offset(0f, lipPx * 0.6f)
             }
             fill.color = faceColor
             canvas.drawRoundRect(faceRect, radius, radius, fill)
@@ -263,7 +280,7 @@ class KeyboardView(context: Context) : View(context) {
             } else if (k.type == KeyType.SPACE) {
                 labelPaint.typeface = Typeface.DEFAULT
                 labelPaint.color = theme.hint
-                labelPaint.textSize = minOf(sp(12f), maxH * 0.3f)
+                labelPaint.textSize = minOf(sp(12f) * fontScale, maxH * 0.3f)
                 canvas.drawText(spaceLabel, cx, baseline(labelPaint, cy), labelPaint)
             } else {
                 val shifted = lettersLayer && shiftState > 0 && k.type == KeyType.CHAR
@@ -272,13 +289,13 @@ class KeyboardView(context: Context) : View(context) {
                 labelPaint.typeface = if (single) Typeface.DEFAULT else Typeface.DEFAULT_BOLD
                 labelPaint.color = fg
                 // ukuran dibatasi tinggi tombol supaya tidak terpotong saat font sistem diperbesar
-                labelPaint.textSize = if (single) minOf(sp(22f), maxH * 0.48f) else minOf(sp(14f), maxH * 0.34f)
+                labelPaint.textSize = if (single) minOf(sp(22f) * fontScale, maxH * 0.48f) else minOf(sp(14f) * fontScale, maxH * 0.34f)
                 canvas.drawText(text, cx, baseline(labelPaint, cy), labelPaint)
             }
 
             if (showHints && lettersLayer && k.hint != null && k.type == KeyType.CHAR) {
                 hintPaint.color = theme.hint
-                hintPaint.textSize = minOf(sp(10f), dp(11f), maxH * 0.22f)
+                hintPaint.textSize = minOf(minOf(sp(10f), dp(11f)) * fontScale, maxH * 0.22f)
                 canvas.drawText(k.hint, faceRect.right - dp(4.5f), faceRect.top + dp(12f), hintPaint)
             }
         }

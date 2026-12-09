@@ -24,4 +24,9 @@ data class Key(
 /** [indent] hanya dipakai mode normal; [splitAfter] = jumlah tombol di belah kiri (mode split). */
 data class Row(val keys: List<Key>, val indent: Float = 0f, val splitAfter: Int = keys.size / 2)
 
-class Layout(val rows: List<Row>)
+class Layout(val rows: List<Row>) {
+    /** Sidik jari susunan tombol: sama berarti susunan tombol tidak berubah (hanya gaya yang berubah). */
+    val signature: String by lazy {
+        rows.joinToString("|") { r -> r.keys.joinToString(",") { "${it.type}:${it.label}:${it.icon}" } }
+    }
+}
