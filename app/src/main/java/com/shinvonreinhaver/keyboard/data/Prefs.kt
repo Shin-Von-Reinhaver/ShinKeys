@@ -2,12 +2,38 @@ package com.shinvonreinhaver.keyboard.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.shinvonreinhaver.keyboard.data.PrefKeys as K
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
+/**
+ * Penyimpanan pengaturan. Layar pengaturan dan layanan keyboard berjalan di proses yang sama dan memakai
+ * instance SharedPreferences yang sama, sehingga [observe] memberi tahu keyboard aktif seketika setelah
+ * sebuah pengaturan berubah (tanpa restart).
+ */
 class Prefs(context: Context) {
     private val sp: SharedPreferences =
         context.applicationContext.getSharedPreferences("kbd_prefs", Context.MODE_PRIVATE)
+
+    /** Pegangan langganan perubahan. Simpan di properti (bukan variabel lokal) dan panggil [close] saat selesai. */
+    class Subscription internal constructor(private val onClose: () -> Unit) {
+        private var closed = false
+        fun close() {
+            if (closed) return
+            closed = true
+            onClose()
+        }
+    }
+
+    /**
+     * Memantau perubahan. [onChange] menerima kunci yang berubah, atau null bila semua berubah (clear()).
+     * SharedPreferences hanya menyimpan referensi lemah ke listener; [Subscription] menahannya tetap hidup.
+     */
+    fun observe(onChange: (String?) -> Unit): Subscription {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> onChange(key) }
+        sp.registerOnSharedPreferenceChangeListener(listener)
+        return Subscription { sp.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
 
     private fun boolPref(key: String, def: Boolean) = object : ReadWriteProperty<Any?, Boolean> {
         override fun getValue(thisRef: Any?, property: KProperty<*>) = sp.getBoolean(key, def)
@@ -16,12 +42,14 @@ class Prefs(context: Context) {
         }
     }
 
-    private fun intPref(key: String, def: Int) = object : ReadWriteProperty<Any?, Int> {
-        override fun getValue(thisRef: Any?, property: KProperty<*>) = sp.getInt(key, def)
-        override fun setValue(thisRef: Any?, property: KProperty<*>, value: Int) {
-            sp.edit().putInt(key, value).apply()
+    /** Bilangan bulat; nilai dibatasi ke [min]..[max] saat dibaca dan ditulis (aman dari data rusak/impor). */
+    private fun intPref(key: String, def: Int, min: Int = Int.MIN_VALUE, max: Int = Int.MAX_VALUE) =
+        object : ReadWriteProperty<Any?, Int> {
+            override fun getValue(thisRef: Any?, property: KProperty<*>) = sp.getInt(key, def).coerceIn(min, max)
+            override fun setValue(thisRef: Any?, property: KProperty<*>, value: Int) {
+                sp.edit().putInt(key, value.coerceIn(min, max)).apply()
+            }
         }
-    }
 
     private fun strPref(key: String, def: String) = object : ReadWriteProperty<Any?, String> {
         override fun getValue(thisRef: Any?, property: KProperty<*>) = sp.getString(key, def) ?: def
@@ -31,41 +59,66 @@ class Prefs(context: Context) {
     }
 
     // tata letak
-    var splitMode by boolPref("split", false)
-    var autoSplit by boolPref("auto_split", true)
-    var splitGap by intPref("split_gap", 12)            // % lebar layar
-    var hints by boolPref("hints", true)
-    var numberRow by boolPref("number_row", false)
-    var keyHeight by intPref("key_height", 50)          // dp
-    var longPressMs by intPref("long_press_ms", 350)
+    var splitMode by boolPref(K.SPLIT, false)
+    var autoSplit by boolPref(K.AUTO_SPLIT, true)
+    var splitGap by intPref(K.SPLIT_GAP, 12, 4, 30)     // % lebar layar
+    var hints by boolPref(K.HINTS, true)
+    var numberRow by boolPref(K.NUMBER_ROW, false)
+    var longPressMs by intPref(K.LONG_PRESS_MS, 350, 150, 800)
+
+    // ukuran dan bentuk
+    var keyHeight by intPref(K.KEY_HEIGHT, 50, 36, 80)      // dp per baris
+    var kbWidthPct by intPref(K.KB_WIDTH_PCT, 100, 60, 100)  // % lebar layar
+    var kbAlign by intPref(K.KB_ALIGN, 1, 0, 2)              // 0 kiri, 1 tengah, 2 kanan
+    var bottomOffset by intPref(K.BOTTOM_OFFSET, 0, 0, 48)   // dp
+    var fontScale by intPref(K.FONT_SCALE, 100, 70, 140)     // % ukuran huruf tombol
+    var keyCorner by intPref(K.KEY_CORNER, 42, 0, 100)       // % kelengkungan sudut
+    var keyGapH by intPref(K.KEY_GAP_H, 5, 0, 14)            // dp antartombol (mendatar)
+    var keyGapV by intPref(K.KEY_GAP_V, 7, 0, 16)            // dp antartombol (menurun)
+    var keyLip by boolPref(K.KEY_LIP, true)                  // bibir/bayangan di bawah tombol
 
     // perilaku
-    var vibrate by boolPref("vibrate", true)
-    var autoCap by boolPref("auto_cap", true)
-    var doubleSpace by boolPref("double_space", true)
-    var clipboardOn by boolPref("clipboard_on", true)
-    var lang by strPref("lang", "id")
-    var trSource by strPref("tr_source", "id")
-    var trTarget by strPref("tr_target", "en")
+    var vibrate by boolPref(K.VIBRATE, true)
+    var autoCap by boolPref(K.AUTO_CAP, true)
+    var doubleSpace by boolPref(K.DOUBLE_SPACE, true)
+    var clipboardOn by boolPref(K.CLIPBOARD_ON, true)
+    var lang by strPref(K.LANG, "id")
+    var trSource by strPref(K.TR_SOURCE, "id")
+    var trTarget by strPref(K.TR_TARGET, "en")
 
     // saran
-    var wordSuggest by boolPref("word_suggest", true)
-    var learnWords by boolPref("learn_words", true)
-    var autoCorrect by boolPref("auto_correct", true)
-    var swipeTyping by boolPref("swipe_typing", true)
-    var emailSuggest by boolPref("email_suggest", true)
-    var emailLearn by boolPref("email_learn", true)
-    var emailEverywhere by boolPref("email_everywhere", false)
+    var wordSuggest by boolPref(K.WORD_SUGGEST, true)
+    var learnWords by boolPref(K.LEARN_WORDS, true)
+    var autoCorrect by boolPref(K.AUTO_CORRECT, true)
+    var swipeTyping by boolPref(K.SWIPE_TYPING, true)
+    var emailSuggest by boolPref(K.EMAIL_SUGGEST, true)
+    var emailLearn by boolPref(K.EMAIL_LEARN, true)
+    var emailEverywhere by boolPref(K.EMAIL_EVERYWHERE, false)
 
     // tema
-    var themeIndex by intPref("theme_index", 2)
-    var customBg by strPref("custom_bg", "#14002E")
-    var customKey by strPref("custom_key", "#2A1458")
-    var customText by strPref("custom_text", "#F3E8FF")
-    var customAccent by strPref("custom_accent", "#A78BFA")
-    var useBgImage by boolPref("use_bg_image", false)
-    var bgDim by intPref("bg_dim", 35)                  // 0..100
-    var keyAlpha by intPref("key_alpha", 85)            // 0..100
+    var themeIndex by intPref(K.THEME_INDEX, 2)
+    var customBg by strPref(K.CUSTOM_BG, "#14002E")
+    var customKey by strPref(K.CUSTOM_KEY, "#2A1458")
+    var customText by strPref(K.CUSTOM_TEXT, "#F3E8FF")
+    var customAccent by strPref(K.CUSTOM_ACCENT, "#A78BFA")
+    var useBgImage by boolPref(K.USE_BG_IMAGE, false)
+    var bgDim by intPref(K.BG_DIM, 35, 0, 100)               // 0..100
+    var keyAlpha by intPref(K.KEY_ALPHA, 85, 10, 100)        // 10..100
+    var bgRev by intPref(K.BG_REV, 0)
+
+    /** Tandai foto latar berubah; perubahan nilai ini memicu keyboard memuat ulang gambar. */
+    fun touchBackground() { bgRev += 1 }
+
+    /** Kembalikan ukuran (tinggi, lebar, posisi, jarak bawah, huruf) ke bawaan. Keyboard aktif ikut berubah. */
+    fun resetSize() {
+        sp.edit().remove(K.KEY_HEIGHT).remove(K.KB_WIDTH_PCT).remove(K.KB_ALIGN)
+            .remove(K.BOTTOM_OFFSET).remove(K.FONT_SCALE).apply()
+    }
+
+    /** Kembalikan bentuk tombol (sudut, jarak, bibir) ke bawaan. */
+    fun resetShape() {
+        sp.edit().remove(K.KEY_CORNER).remove(K.KEY_GAP_H).remove(K.KEY_GAP_V).remove(K.KEY_LIP).apply()
+    }
 
     fun isTabletWidth(context: Context): Boolean = context.resources.configuration.screenWidthDp >= 600
     fun effectiveSplit(context: Context): Boolean = splitMode || (autoSplit && isTabletWidth(context))
