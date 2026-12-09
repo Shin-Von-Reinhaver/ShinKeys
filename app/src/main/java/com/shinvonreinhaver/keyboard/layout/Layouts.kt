@@ -5,6 +5,23 @@ import com.shinvonreinhaver.keyboard.view.Icon
 enum class FieldKind { NORMAL, EMAIL, URL }
 enum class Layer { LETTERS, SYMBOLS1, SYMBOLS2 }
 
+/** Susunan huruf yang bisa dipilih. Indeks tersimpan di pengaturan; 0 = QWERTY (bawaan). */
+object LetterArrangement {
+    val names = listOf("QWERTY", "QWERTZ", "AZERTY", "Colemak")
+
+    // tiga baris huruf; panjang baris boleh 9, 10, atau (baris 3) 6..7
+    private val rows = listOf(
+        listOf("qwertyuiop", "asdfghjkl", "zxcvbnm"),
+        listOf("qwertzuiop", "asdfghjkl", "yxcvbnm"),
+        listOf("azertyuiop", "qsdfghjklm", "wxcvbn"),
+        listOf("qwfpgjluy;", "arstdhneio", "zxcvbkm")
+    )
+
+    val count: Int get() = rows.size
+
+    fun rowsOf(index: Int): List<String> = rows[index.coerceIn(0, rows.size - 1)]
+}
+
 object Layouts {
 
     private fun c(label: String, hint: String? = null, mirror: Boolean = false) =
@@ -32,26 +49,23 @@ object Layouts {
         )
     }
 
-    fun letters(kind: FieldKind, numberRow: Boolean, enterIcon: Icon): Layout {
-        val row1 = Row(
-            listOf(
-                c("q", "1"), c("w", "2"), c("e", "3"), c("r", "4"), c("t", "5"),
-                c("y", "6"), c("u", "7"), c("i", "8"), c("o", "9"), c("p", "0")
-            ), 0f, 5
-        )
-        val row2 = Row(
-            listOf(
-                c("a", "@"), c("s", "#"), c("d", "$"), c("f", "_"), c("g", "&", mirror = true),
-                c("h", "-"), c("j", "+"), c("k", "("), c("l", ")")
-            ), 0.5f, 5
-        )
+    // simbol kecil (tahan tombol) menurut POSISI tombol, supaya sama di semua susunan huruf
+    private const val HINTS_ROW1 = "1234567890"
+    private const val HINTS_ROW2 = "@#\$_&-+()/"
+    private const val HINTS_ROW3 = "\\%*\"':;"
+
+    fun letters(kind: FieldKind, numberRow: Boolean, enterIcon: Icon, arrangement: Int = 0): Layout {
+        val r = LetterArrangement.rowsOf(arrangement)
+        fun keys(chars: String, hints: String, mirrorAt: Int) = chars.mapIndexed { i, ch ->
+            c(ch.toString(), hints.getOrNull(i)?.toString(), mirror = i == mirrorAt)
+        }
+        val row1 = Row(keys(r[0], HINTS_ROW1, -1), (10 - r[0].length) / 2f, 5)
+        val row2 = Row(keys(r[1], HINTS_ROW2, 4), (10 - r[1].length) / 2f, 5)
         val row3 = Row(
-            listOf(
-                Key("", KeyType.SHIFT, null, 1.5f, special = true, icon = Icon.SHIFT),
-                c("z", "\\"), c("x", "%"), c("c", "*"), c("v", "\"", mirror = true),
-                c("b", "'"), c("n", ":"), c("m", ";"),
-                Key("", KeyType.BACKSPACE, null, 1.5f, special = true, icon = Icon.BACKSPACE)
-            ), 0f, 5
+            listOf(Key("", KeyType.SHIFT, null, 1.5f, special = true, icon = Icon.SHIFT)) +
+                keys(r[2], HINTS_ROW3, 3) +
+                listOf(Key("", KeyType.BACKSPACE, null, 1.5f, special = true, icon = Icon.BACKSPACE)),
+            (10 - (r[2].length + 3)) / 2f, 5
         )
         val symKey = Key("?123", KeyType.SYMBOLS, null, 1.5f, special = true)
         val rows = mutableListOf<Row>()

@@ -80,7 +80,7 @@ class UiQualityTest {
     // ---------- kontras ----------
 
     @Test fun builtInThemesMeetContrastTargets() {
-        for (i in 0..3) {
+        for (i in Themes.builtinIndices) {
             val t = Themes.builtin(i)!!
             assertTrue("${t.name}: teks/tombol", Themes.contrast(t.text, t.key) >= 7.0)
             assertTrue("${t.name}: teks/tombol khusus", Themes.contrast(t.text, t.keySpecial) >= 4.5)
@@ -91,6 +91,14 @@ class UiQualityTest {
             assertTrue("${t.name}: aksen terlihat dari latar", Themes.contrast(t.accent, t.bg) >= 3.0)
         }
         assertEquals(null, Themes.builtin(4))
+    }
+
+    @Test fun themeListIsConsistent() {
+        // setiap tema tampil tepat satu kali di pemilih, Custom (4) tetap indeks 4, dan semua punya nama
+        assertEquals(Themes.names.indices.toSet(), Themes.order.toSet())
+        assertEquals(Themes.order.size, Themes.order.toSet().size)
+        assertEquals(setOf(4), Themes.order.toSet() - Themes.builtinIndices.toSet())
+        for (i in Themes.builtinIndices) assertEquals(Themes.names[i], Themes.builtin(i)!!.name)
     }
 
     @Test fun ensureContrastRescuesUnreadableCustomColors() {

@@ -25,7 +25,14 @@ data class KbTheme(
 )
 
 object Themes {
-    val names = listOf("Gelap", "Terang", "Ungu Malam", "AMOLED", "Custom")
+    // Indeks tersimpan di pengaturan: 0..3 bawaan awal, 4 = Custom, 5.. tema tambahan (indeks lama tidak berubah)
+    val names = listOf("Gelap", "Terang", "Ungu Malam", "AMOLED", "Custom", "Kontras Tinggi", "Biru Laut", "Hijau Hutan", "Mawar")
+
+    /** Urutan tampil di pemilih tema (Custom paling akhir). */
+    val order = listOf(0, 1, 2, 3, 5, 6, 7, 8, 4)
+
+    /** Semua indeks tema bawaan (tanpa Custom). */
+    val builtinIndices = listOf(0, 1, 2, 3, 5, 6, 7, 8)
 
     // ---- matematika warna murni (tanpa kelas Android, supaya bisa dites di JVM) ----
     fun red(c: Int) = (c shr 16) and 0xFF
@@ -72,7 +79,7 @@ object Themes {
         fallback
     }
 
-    /** Tema bawaan (0..3) tanpa membutuhkan Android; null untuk indeks Custom. */
+    /** Tema bawaan tanpa membutuhkan Android; null untuk indeks Custom (4) dan indeks tak dikenal. */
     fun builtin(index: Int): KbTheme? = when (index) {
         0 -> KbTheme(names[0], 0xFF1B1F23.toInt(), 0xFF2F3338.toInt(), 0xFF454B52.toInt(),
             0xFFE8EAED.toInt(), 0xFFA9AFB6.toInt(), 0xFF8AB4F8.toInt())
@@ -82,6 +89,15 @@ object Themes {
             0xFFF3E8FF.toInt(), 0xFFC4B3EE.toInt(), 0xFFA78BFA.toInt())
         3 -> KbTheme(names[3], 0xFF000000.toInt(), 0xFF1A1A1A.toInt(), 0xFF2E2E2E.toInt(),
             0xFFFFFFFF.toInt(), 0xFF9A9A9A.toInt(), 0xFFBB86FC.toInt())
+        // kontras tinggi: teks putih di atas hitam, aksen kuning (rasio kontras jauh di atas WCAG AA)
+        5 -> KbTheme(names[5], 0xFF000000.toInt(), 0xFF262626.toInt(), 0xFF3D3D3D.toInt(),
+            0xFFFFFFFF.toInt(), 0xFFFFD60A.toInt(), 0xFFFFD60A.toInt())
+        6 -> KbTheme(names[6], 0xFF0B1F33.toInt(), 0xFF16324F.toInt(), 0xFF21496F.toInt(),
+            0xFFEAF4FF.toInt(), 0xFFA9C7E4.toInt(), 0xFF4FC3F7.toInt())
+        7 -> KbTheme(names[7], 0xFF0F1F14.toInt(), 0xFF1D3A27.toInt(), 0xFF2B5639.toInt(),
+            0xFFEAF7EE.toInt(), 0xFFA8C9B2.toInt(), 0xFF6FCF97.toInt())
+        8 -> KbTheme(names[8], 0xFFF4DDE3.toInt(), 0xFFFFFFFF.toInt(), 0xFFE3B7C4.toInt(),
+            0xFF3A1020.toInt(), 0xFF6B3A4A.toInt(), 0xFFC2185B.toInt())
         else -> null
     }
 

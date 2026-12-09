@@ -31,7 +31,7 @@ object KeyboardSetup {
     )
 
     fun layout(prefs: Prefs, layer: Layer, kind: FieldKind, enterIcon: Icon): Layout = when (layer) {
-        Layer.LETTERS -> Layouts.letters(kind, prefs.numberRow, enterIcon)
+        Layer.LETTERS -> Layouts.letters(kind, prefs.numberRow, enterIcon, prefs.letterLayout)
         Layer.SYMBOLS1 -> Layouts.symbols1(kind, enterIcon)
         Layer.SYMBOLS2 -> Layouts.symbols2(kind, enterIcon)
     }

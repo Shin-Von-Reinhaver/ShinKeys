@@ -25,6 +25,7 @@ import com.shinvonreinhaver.keyboard.data.ClipboardStore
 import com.shinvonreinhaver.keyboard.data.Effect
 import com.shinvonreinhaver.keyboard.data.EmailStore
 import com.shinvonreinhaver.keyboard.data.Prefs
+import com.shinvonreinhaver.keyboard.data.ShortcutStore
 import com.shinvonreinhaver.keyboard.data.SettingEffects
 import com.shinvonreinhaver.keyboard.data.WordStore
 import com.shinvonreinhaver.keyboard.layout.FieldKind
@@ -63,6 +64,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     private lateinit var prefs: Prefs
     private lateinit var emails: EmailStore
     private lateinit var words: WordStore
+    private lateinit var shortcuts: ShortcutStore
     private lateinit var clips: ClipboardStore
     private val emailSuggester = EmailSuggester()
 
@@ -108,7 +110,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     private val recent = ArrayList<String>()
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
-        if (!prefs.clipboardOn) return@OnPrimaryClipChangedListener
+        if (!prefs.clipboardOn || prefs.incognito) return@OnPrimaryClipChangedListener
         try {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val clip = cm.primaryClip ?: return@OnPrimaryClipChangedListener
@@ -125,7 +127,8 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         super.onCreate()
         prefs = Prefs(this)
         emails = EmailStore(this)
-        words = WordStore(this)
+        words = WordStore.of(this)          // satu instance bersama layar pengaturan (tidak ada cache ganda)
+        shortcuts = ShortcutStore.of(this)
         clips = ClipboardStore(this)
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
             .addPrimaryClipChangedListener(clipListener)
@@ -316,6 +319,9 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
             },
             ToolItem(Icon.RESIZE, "Ubah ukuran keyboard", false) {
                 showPanel(overKeyboard = true) { ResizeOverlayView(this, this, prefs) }
+            },
+            ToolItem(Icon.INCOGNITO, if (prefs.incognito) "Matikan mode penyamaran" else "Nyalakan mode penyamaran", prefs.incognito) {
+                prefs.incognito = !prefs.incognito
             },
             ToolItem(Icon.UNDO, "Urungkan", false) { sendCtrl(KeyEvent.KEYCODE_Z, false) },
             ToolItem(Icon.REDO, "Ulangi", false) { sendCtrl(KeyEvent.KEYCODE_Z, true) },
@@ -543,25 +549,32 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         }
     }
 
-    /** Dipanggil sebelum spasi/tanda baca/enter diketik. Mengganti kata terakhir hanya bila yakin. */
+    /**
+     * Dipanggil sebelum spasi/tanda baca/enter diketik. Pertama pintasan teks milik pengguna (selalu aktif bila ada),
+     * lalu koreksi otomatis yang konservatif. Keduanya bisa dibatalkan dengan satu kali Hapus.
+     */
     private fun tryAutoCorrect(ic: InputConnection, trailing: String) {
         lastCorrection = null
-        if (!prefs.autoCorrect || sensitive || fieldKind != FieldKind.NORMAL) return
+        if (sensitive || fieldKind != FieldKind.NORMAL) return
         if (!ic.getSelectedText(0).isNullOrEmpty()) return
         val before = ic.getTextBeforeCursor(40, 0)?.toString() ?: return
         val token = tokenRegex.find(before)?.value ?: return
         val word = wordRegex.find(before)?.value ?: return
         // hanya jika kata berdiri sendiri (bukan bagian email, URL, atau angka)
         if (token != word) return
-        val d = data() ?: return
-        // huruf kapital di tengah kalimat dianggap nama: tidak dikoreksi
-        val sentenceStart = previousWord(before, word.length) == "<s>"
-        val fixed = d.corrector.correct(word, words.get(prefs.lang), allowCapitalized = sentenceStart) ?: return
+        var fixed: String? = shortcuts.lookup(word)
+        if (fixed == null && prefs.autoCorrect) {
+            val d = data() ?: return
+            // huruf kapital di tengah kalimat dianggap nama: tidak dikoreksi
+            val sentenceStart = previousWord(before, word.length) == "<s>"
+            fixed = d.corrector.correct(word, words.get(prefs.lang), allowCapitalized = sentenceStart)
+        }
+        val replacement = fixed ?: return
         ic.beginBatchEdit()
         ic.deleteSurroundingText(word.length, 0)
-        ic.commitText(fixed, 1)
+        ic.commitText(replacement, 1)
         ic.endBatchEdit()
-        lastCorrection = Undo(word, fixed, trailing)
+        lastCorrection = Undo(word, replacement, trailing)
     }
 
     /** Satu kali hapus tepat setelah koreksi mengembalikan kata asli dan mencegah koreksi ulang. */
@@ -575,7 +588,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         ic.deleteSurroundingText(expected.length, 0)
         ic.commitText(u.original + u.trailing, 1)
         ic.endBatchEdit()
-        if (prefs.learnWords) words.learn(prefs.lang, u.original.lowercase())
+        if (prefs.learnWords && !prefs.incognito && shortcuts.lookup(u.original) == null) words.learn(prefs.lang, u.original.lowercase())
         updateSuggestions()
         return true
     }
@@ -673,6 +686,10 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
                     }
                 }
             }
+            // pintasan teks yang sedang diketik utuh: tawarkan hasilnya di posisi pertama
+            if (fieldKind == FieldKind.NORMAL && word.isNotEmpty() && token == word) {
+                shortcuts.lookup(word)?.let { out += Suggestion(it, word.length, true, false) }
+            }
             if (out.size < 3 && prefs.wordSuggest && fieldKind == FieldKind.NORMAL && !token.contains('@')) {
                 val needSpaceFirst = word.isEmpty() && before.isNotEmpty() && !before.last().isWhitespace()
                 if (!needSpaceFirst) {
@@ -696,7 +713,9 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         if (s.replaceLen > 0) ic.deleteSurroundingText(s.replaceLen, 0)
         ic.commitText(s.text + if (s.appendSpace) " " else "", 1)
         ic.endBatchEdit()
-        if (s.isEmail) emails.bump(s.text) else if (prefs.learnWords && !sensitive) words.learn(prefs.lang, s.text.lowercase())
+        if (!prefs.incognito) {
+            if (s.isEmail) emails.bump(s.text) else if (prefs.learnWords && !sensitive) words.learn(prefs.lang, s.text.lowercase())
+        }
         if (shift == 1) { shift = 0; keyboardView?.setShiftState(0) }
         autoCap()
         updateSuggestions()
@@ -704,7 +723,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
 
     /** Pelajari kata atau akun email yang baru selesai diketik (tidak pernah di kolom sandi). */
     private fun learnLastToken(ic: InputConnection) {
-        if (sensitive) return
+        if (sensitive || prefs.incognito) return
         val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: return
         if (prefs.emailLearn) {
             val t = tokenRegex.find(before)?.value

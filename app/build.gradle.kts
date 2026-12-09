@@ -33,4 +33,6 @@ android {
 dependencies {
     implementation("com.google.mlkit:translate:17.0.3")
     testImplementation("junit:junit:4.13.2")
+    // implementasi JVM org.json: android.jar di tes unit hanya berisi stub, padahal SettingsBackup memakai org.json
+    testImplementation("org.json:json:20240303")
 }
