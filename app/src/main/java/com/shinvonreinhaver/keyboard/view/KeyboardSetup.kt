@@ -7,6 +7,7 @@ import com.shinvonreinhaver.keyboard.layout.KeyboardMetrics
 import com.shinvonreinhaver.keyboard.layout.KeyboardStyle
 import com.shinvonreinhaver.keyboard.layout.Layer
 import com.shinvonreinhaver.keyboard.layout.Layout
+import com.shinvonreinhaver.keyboard.layout.LayoutExtras
 import com.shinvonreinhaver.keyboard.layout.Layouts
 import com.shinvonreinhaver.keyboard.theme.KbTheme
 
@@ -28,22 +29,33 @@ object KeyboardSetup {
         gapVDp = prefs.keyGapV.toFloat(),
         lip = prefs.keyLip,
         popup = prefs.keyPopup,
-        fontScale = prefs.fontScale / 100f
+        accents = prefs.accents,
+        quickPeriod = prefs.quickPeriod,
+        spaceCursor = prefs.spaceCursor,
+        swipeDelete = prefs.swipeDelete,
+        swipeSensitive = prefs.swipeSensitive,
+        fontScale = prefs.fontScale / 100f * (if (prefs.bigText) 1.2f else 1f)
     )
 
+    fun extras(prefs: Prefs) = LayoutExtras(prefs.arrowKeys, prefs.extendedLayout, prefs.emojiKey)
+
     fun layout(prefs: Prefs, layer: Layer, kind: FieldKind, enterIcon: Icon): Layout = when (layer) {
-        Layer.LETTERS -> Layouts.letters(kind, prefs.numberRow, enterIcon, prefs.letterLayout)
-        Layer.SYMBOLS1 -> Layouts.symbols1(kind, enterIcon)
-        Layer.SYMBOLS2 -> Layouts.symbols2(kind, enterIcon)
+        Layer.LETTERS -> Layouts.letters(kind, prefs.numberRow, enterIcon, prefs.letterLayout, extras(prefs))
+        Layer.SYMBOLS1 -> Layouts.symbols1(kind, enterIcon, extras(prefs))
+        Layer.SYMBOLS2 -> Layouts.symbols2(kind, enterIcon, extras(prefs))
     }
 
-    fun rows(prefs: Prefs): Int = if (prefs.numberRow) 5 else 4
+    /** Jumlah baris efektif (baris panah dihitung lebih pendek). */
+    fun rows(prefs: Prefs): Float =
+        (if (prefs.numberRow) 5f else 4f) + (if (prefs.arrowKeys) KeyboardMetrics.ARROW_ROW_FACTOR else 0f)
+
+    fun chromeDp(prefs: Prefs): Float = KeyboardMetrics.chromeDp(prefs.showToolbar, prefs.showSuggestBar)
 
     /** Tinggi area tombol dalam dp sesuai pengaturan dan tinggi layar saat ini. */
     fun gridHeightDp(context: Context, prefs: Prefs): Float {
         val dm = context.resources.displayMetrics
         val rows = rows(prefs)
-        val keyDp = KeyboardMetrics.keyDp(prefs.keyHeight, rows, dm.heightPixels / dm.density)
+        val keyDp = KeyboardMetrics.keyDp(prefs.keyHeight, rows, dm.heightPixels / dm.density, chromeDp(prefs))
         return KeyboardMetrics.gridHeightDp(keyDp, rows)
     }
 

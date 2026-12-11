@@ -16,5 +16,10 @@ data class KeyboardStyle(
     val gapVDp: Float,
     val lip: Boolean,
     val popup: Boolean,
+    val accents: Boolean,
+    val quickPeriod: Boolean,
+    val spaceCursor: Boolean,
+    val swipeDelete: Boolean,
+    val swipeSensitive: Boolean,
     val fontScale: Float
 )

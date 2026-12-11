@@ -23,12 +23,24 @@ object KeyboardMetrics {
      * Tinggi satu baris tombol (dp): pilihan pengguna, tetapi total keyboard dibatasi sekitar 56% tinggi layar
      * (kolom teks tetap terlihat), dan tidak kurang dari [MIN_KEY_DP].
      */
-    fun keyDp(preferredDp: Int, rows: Int, screenHeightDp: Float): Float {
-        val maxKey = (screenHeightDp * MAX_SCREEN_FRACTION - CHROME_DP - GRID_PAD_DP) / rows
+    fun keyDp(preferredDp: Int, rows: Float, screenHeightDp: Float, chromeDp: Float = CHROME_DP): Float {
+        val maxKey = (screenHeightDp * MAX_SCREEN_FRACTION - chromeDp - GRID_PAD_DP) / rows
         return minOf(preferredDp.toFloat(), maxKey).coerceAtLeast(MIN_KEY_DP)
     }
 
-    fun gridHeightDp(keyDp: Float, rows: Int): Float = rows * keyDp + GRID_PAD_DP
+    fun keyDp(preferredDp: Int, rows: Int, screenHeightDp: Float): Float = keyDp(preferredDp, rows.toFloat(), screenHeightDp)
+
+    /** [rows] boleh pecahan: baris panah lebih pendek dari baris huruf. */
+    fun gridHeightDp(keyDp: Float, rows: Float): Float = rows * keyDp + GRID_PAD_DP
+
+    fun gridHeightDp(keyDp: Float, rows: Int): Float = gridHeightDp(keyDp, rows.toFloat())
+
+    /** Tinggi bar toolbar dan bar saran yang sedang tampil (dp). */
+    fun chromeDp(showToolbar: Boolean, showSuggestBar: Boolean): Float =
+        (if (showToolbar) TOOLBAR_DP else 0f) + (if (showSuggestBar) SUGGEST_DP else 0f)
+
+    /** Tinggi baris panah relatif terhadap baris huruf. */
+    const val ARROW_ROW_FACTOR = 0.55f
 
     /**
      * Ruang kosong kiri/kanan (piksel) agar keyboard selebar [widthPct]% dari [totalPx],

@@ -7,11 +7,28 @@
     <!-- Izin biasa (otomatis diberikan, tanpa dialog): dipakai hanya untuk mengatur kekuatan getar tombol. -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Hanya dipakai saat pengguna mengetuk tombol mikrofon (pengetikan suara). Tidak ada audio yang disimpan. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Android 11+: agar SpeechRecognizer bisa menemukan layanan pengenal suara di perangkat. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.ShinKey">
+
+        <activity
+            android:name=".ime.VoicePermissionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <service
             android:name=".ime.KeyboardService"

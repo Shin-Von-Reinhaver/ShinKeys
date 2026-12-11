@@ -23,7 +23,8 @@ class ClipboardStore(context: Context) {
         // hapus otomatis sesuai pengaturan lama simpan (berlaku langsung, juga saat panel dibuka)
         val kept = ClipPolicy.prune(out, System.currentTimeMillis(), prefs.clipRetention)
         if (kept.size < out.size) save(kept)
-        return kept.sortedWith(compareByDescending<ClipItem> { it.pinned }.thenByDescending { it.time })
+        return if (prefs.clipPinnedTop) kept.sortedWith(compareByDescending<ClipItem> { it.pinned }.thenByDescending { it.time })
+        else kept.sortedByDescending { it.time }
     }
 
     private fun save(list: List<ClipItem>) {
@@ -39,7 +40,7 @@ class ClipboardStore(context: Context) {
         list.removeAll { it.text == text }
         list += ClipItem(text, old?.pinned ?: false, System.currentTimeMillis())
         val pinned = list.filter { it.pinned }
-        val rest = list.filter { !it.pinned }.sortedByDescending { it.time }.take(50)
+        val rest = list.filter { !it.pinned }.sortedByDescending { it.time }.take(prefs.clipMax)
         save(pinned + rest)
     }
 

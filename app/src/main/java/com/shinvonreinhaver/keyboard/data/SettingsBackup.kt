@@ -25,7 +25,15 @@ object SettingsBackup {
         K.THEME_INDEX to Kind.INT, K.CUSTOM_BG to Kind.STR, K.CUSTOM_KEY to Kind.STR, K.CUSTOM_TEXT to Kind.STR,
         K.CUSTOM_ACCENT to Kind.STR, K.USE_BG_IMAGE to Kind.BOOL, K.BG_DIM to Kind.INT, K.KEY_ALPHA to Kind.INT,
         K.BG_REV to Kind.INT,
-        K.LETTER_LAYOUT to Kind.INT, K.INCOGNITO to Kind.BOOL, K.CLIP_RETENTION to Kind.INT
+        K.LETTER_LAYOUT to Kind.INT, K.INCOGNITO to Kind.BOOL, K.CLIP_RETENTION to Kind.INT,
+        K.ARROW_KEYS to Kind.BOOL, K.EXTENDED_LAYOUT to Kind.BOOL, K.EMOJI_KEY to Kind.BOOL, K.ACCENTS to Kind.BOOL,
+        K.QUICK_PERIOD to Kind.BOOL, K.BIG_TEXT to Kind.BOOL, K.SHOW_TOOLBAR to Kind.BOOL, K.SHOW_SUGGEST_BAR to Kind.BOOL,
+        K.SUGGEST_COUNT to Kind.INT, K.TOOLBAR_ORDER to Kind.STR, K.HIDE_ON_HW_KEYBOARD to Kind.BOOL,
+        K.UNDO_AUTOCORRECT to Kind.BOOL, K.QUICK_INSERT to Kind.BOOL, K.AUTO_SPACE_PUNCT to Kind.BOOL,
+        K.SPACE_CURSOR to Kind.BOOL, K.SWIPE_DELETE to Kind.BOOL, K.SWIPE_SPACE to Kind.BOOL, K.SWIPE_SENSITIVE to Kind.BOOL,
+        K.DELETE_PASTED to Kind.BOOL, K.SPACE_AFTER_SUGGEST to Kind.BOOL, K.SMART_HIT to Kind.BOOL, K.EMOJI_SUGGEST to Kind.BOOL,
+        K.CLIP_SUGGEST to Kind.BOOL, K.CLIP_MAX to Kind.INT, K.CLIP_SENSITIVE to Kind.BOOL, K.CLIP_PINNED_TOP to Kind.BOOL,
+        K.VOICE_INPUT to Kind.BOOL, K.VOICE_OFFLINE to Kind.BOOL
     )
 
     /** Tidak dicadangkan: foto latar tidak ikut tersimpan, jadi penandanya juga dilewati. */
@@ -40,7 +48,7 @@ object SettingsBackup {
     private fun validString(key: String, v: String): Boolean = when (key) {
         K.LANG -> v == "id" || v == "en"
         K.CUSTOM_BG, K.CUSTOM_KEY, K.CUSTOM_TEXT, K.CUSTOM_ACCENT -> colorRegex.matches(v)
-        K.TOOLBAR_HIDDEN -> toolbarRegex.matches(v)
+        K.TOOLBAR_HIDDEN, K.TOOLBAR_ORDER -> toolbarRegex.matches(v)
         else -> v.length in 1..12
     }
 

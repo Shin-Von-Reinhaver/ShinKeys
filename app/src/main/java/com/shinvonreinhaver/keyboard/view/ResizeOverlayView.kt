@@ -30,7 +30,7 @@ class ResizeOverlayView(
     interface Host {
         val theme: KbTheme
         /** Jumlah baris tombol yang sedang tampil (4 atau 5 dengan baris angka). */
-        fun gridRows(): Int
+        fun gridRows(): Float
         fun close()
     }
 
@@ -76,7 +76,7 @@ class ResizeOverlayView(
                     }
                     MotionEvent.ACTION_MOVE -> {
                         // keyboard menempel di bawah layar, jadi tepi atasnya mengikuti jari; hitung dari posisi awal
-                        val rows = host.gridRows().coerceAtLeast(1)
+                        val rows = host.gridRows().coerceAtLeast(1f)
                         val deltaDp = (startRawY - e.rawY) / density
                         val next = (startKey + deltaDp / rows).roundToInt()
                             .coerceIn(KeyboardMetrics.KEY_HEIGHT_MIN, KeyboardMetrics.KEY_HEIGHT_MAX)

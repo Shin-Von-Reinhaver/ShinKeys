@@ -39,6 +39,40 @@ object PrefKeys {
     const val TR_TARGET = "tr_target"
 
     const val LETTER_LAYOUT = "letter_layout"
+    const val ARROW_KEYS = "arrow_keys"
+    const val EXTENDED_LAYOUT = "extended_layout"
+    const val EMOJI_KEY = "emoji_key"
+    const val ACCENTS = "accents"
+    const val QUICK_PERIOD = "quick_period"
+    const val BIG_TEXT = "big_text"
+    const val SHOW_TOOLBAR = "show_toolbar"
+    const val SHOW_SUGGEST_BAR = "show_suggest_bar"
+    const val SUGGEST_COUNT = "suggest_count"
+    const val TOOLBAR_ORDER = "toolbar_order"
+    const val HIDE_ON_HW_KEYBOARD = "hide_on_hw_keyboard"
+
+    // mengetik
+    const val UNDO_AUTOCORRECT = "undo_autocorrect"
+    const val QUICK_INSERT = "quick_insert"
+    const val AUTO_SPACE_PUNCT = "auto_space_punct"
+    const val SPACE_CURSOR = "space_cursor"
+    const val SWIPE_DELETE = "swipe_delete"
+    const val SWIPE_SPACE = "swipe_space"
+    const val SWIPE_SENSITIVE = "swipe_sensitive"
+    const val DELETE_PASTED = "delete_pasted"
+    const val SPACE_AFTER_SUGGEST = "space_after_suggest"
+    const val SMART_HIT = "smart_hit"
+    const val EMOJI_SUGGEST = "emoji_suggest"
+
+    // papan klip
+    const val CLIP_SUGGEST = "clip_suggest"
+    const val CLIP_MAX = "clip_max"
+    const val CLIP_SENSITIVE = "clip_sensitive"
+    const val CLIP_PINNED_TOP = "clip_pinned_top"
+
+    // suara
+    const val VOICE_INPUT = "voice_input"
+    const val VOICE_OFFLINE = "voice_offline"
 
     // privasi
     const val INCOGNITO = "incognito"
@@ -71,6 +105,11 @@ object PrefKeys {
         VIBRATE, VIBRATE_MS, KEY_SOUND, KEY_VOLUME, TOOLBAR_HIDDEN, AUTO_CAP, DOUBLE_SPACE, CLIPBOARD_ON, LANG, TR_SOURCE, TR_TARGET,
         WORD_SUGGEST, LEARN_WORDS, AUTO_CORRECT, SWIPE_TYPING, EMAIL_SUGGEST, EMAIL_LEARN, EMAIL_EVERYWHERE,
         THEME_INDEX, CUSTOM_BG, CUSTOM_KEY, CUSTOM_TEXT, CUSTOM_ACCENT, USE_BG_IMAGE, BG_DIM, KEY_ALPHA, BG_REV,
-        LETTER_LAYOUT, INCOGNITO, CLIP_RETENTION
+        LETTER_LAYOUT, INCOGNITO, CLIP_RETENTION,
+        ARROW_KEYS, EXTENDED_LAYOUT, EMOJI_KEY, ACCENTS, QUICK_PERIOD, BIG_TEXT, SHOW_TOOLBAR, SHOW_SUGGEST_BAR,
+        SUGGEST_COUNT, TOOLBAR_ORDER, HIDE_ON_HW_KEYBOARD,
+        UNDO_AUTOCORRECT, QUICK_INSERT, AUTO_SPACE_PUNCT, SPACE_CURSOR, SWIPE_DELETE, SWIPE_SPACE, SWIPE_SENSITIVE,
+        DELETE_PASTED, SPACE_AFTER_SUGGEST, SMART_HIT, EMOJI_SUGGEST,
+        CLIP_SUGGEST, CLIP_MAX, CLIP_SENSITIVE, CLIP_PINNED_TOP, VOICE_INPUT, VOICE_OFFLINE
     )
 }

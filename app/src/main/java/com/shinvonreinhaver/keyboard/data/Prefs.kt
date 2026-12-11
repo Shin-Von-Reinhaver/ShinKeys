@@ -66,6 +66,40 @@ class Prefs(context: Context) {
     var numberRow by boolPref(K.NUMBER_ROW, false)
     var longPressMs by intPref(K.LONG_PRESS_MS, 350, 150, 800)
     var letterLayout by intPref(K.LETTER_LAYOUT, 0, 0, 3)    // 0 QWERTY, 1 QWERTZ, 2 AZERTY, 3 Colemak
+    var arrowKeys by boolPref(K.ARROW_KEYS, false)           // baris panah kecil di bawah keyboard
+    var extendedLayout by boolPref(K.EXTENDED_LAYOUT, false) // panah kiri/kanan di samping spasi
+    var emojiKey by boolPref(K.EMOJI_KEY, false)             // tombol emoji khusus di baris bawah
+    var accents by boolPref(K.ACCENTS, true)                 // tahan huruf untuk karakter beraksen
+    var quickPeriod by boolPref(K.QUICK_PERIOD, true)        // tahan titik/koma untuk tanda baca lain
+    var bigText by boolPref(K.BIG_TEXT, false)               // teks tombol lebih besar
+    var showToolbar by boolPref(K.SHOW_TOOLBAR, true)
+    var showSuggestBar by boolPref(K.SHOW_SUGGEST_BAR, true)
+    var suggestCount by intPref(K.SUGGEST_COUNT, 3, 2, 3)
+    var toolbarOrder by strPref(K.TOOLBAR_ORDER, "")
+    var hideOnHwKeyboard by boolPref(K.HIDE_ON_HW_KEYBOARD, false)
+
+    // mengetik
+    var undoAutocorrect by boolPref(K.UNDO_AUTOCORRECT, true)
+    var quickInsert by boolPref(K.QUICK_INSERT, false)       // spasi menyisipkan prediksi berikutnya
+    var autoSpacePunct by boolPref(K.AUTO_SPACE_PUNCT, false)
+    var spaceCursor by boolPref(K.SPACE_CURSOR, true)
+    var swipeDelete by boolPref(K.SWIPE_DELETE, true)
+    var swipeSpace by boolPref(K.SWIPE_SPACE, true)          // spasi otomatis setelah input gerakan
+    var swipeSensitive by boolPref(K.SWIPE_SENSITIVE, false)
+    var deletePasted by boolPref(K.DELETE_PASTED, false)
+    var spaceAfterSuggest by boolPref(K.SPACE_AFTER_SUGGEST, true)
+    var smartHit by boolPref(K.SMART_HIT, false)
+    var emojiSuggest by boolPref(K.EMOJI_SUGGEST, true)
+
+    // papan klip
+    var clipSuggest by boolPref(K.CLIP_SUGGEST, true)
+    var clipMax by intPref(K.CLIP_MAX, 25, 5, 100)
+    var clipSensitive by boolPref(K.CLIP_SENSITIVE, false)
+    var clipPinnedTop by boolPref(K.CLIP_PINNED_TOP, true)
+
+    // suara
+    var voiceInput by boolPref(K.VOICE_INPUT, true)
+    var voiceOffline by boolPref(K.VOICE_OFFLINE, true)
 
     // privasi
     var incognito by boolPref(K.INCOGNITO, false)            // tidak belajar/menyimpan apa pun
@@ -88,7 +122,7 @@ class Prefs(context: Context) {
     var vibrateMs by intPref(K.VIBRATE_MS, 0, 0, 40)         // 0 = ikuti getaran sistem
     var keySound by boolPref(K.KEY_SOUND, false)
     var keyVolume by intPref(K.KEY_VOLUME, 50, 10, 100)
-    var toolbarHidden by strPref(K.TOOLBAR_HIDDEN, "")      // id item toolbar yang disembunyikan, dipisah koma
+    var toolbarHidden by strPref(K.TOOLBAR_HIDDEN, ToolbarItems.DEFAULT_HIDDEN)  // id aksi toolbar yang disembunyikan
     var autoCap by boolPref(K.AUTO_CAP, true)
     var doubleSpace by boolPref(K.DOUBLE_SPACE, true)
     var clipboardOn by boolPref(K.CLIPBOARD_ON, true)

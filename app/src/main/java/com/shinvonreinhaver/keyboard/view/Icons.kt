@@ -21,7 +21,8 @@ enum class Icon {
     EMOJI, CLIPBOARD, EDIT, TRANSLATE, SPLIT, UNDO, REDO, SETTINGS,
     BACK, CLOSE, SWAP, PIN, CLOCK, CHECK,
     ARROW_LEFT, ARROW_RIGHT, ARROW_UP, ARROW_DOWN, HOME, END,
-    SHIFT, CAPS, BACKSPACE, GLOBE, ENTER, SEARCH, SEND, NEXT, RESIZE, INCOGNITO
+    SHIFT, CAPS, BACKSPACE, GLOBE, ENTER, SEARCH, SEND, NEXT, RESIZE, INCOGNITO,
+    MORE, MIC, SELECT_ALL, COPY, CUT, PASTE, PALETTE, TEXT_STYLE
 }
 
 class IconPainter {
@@ -211,6 +212,45 @@ class IconPainter {
                 circle(canvas, 8f, 16.5f, 2.8f)
                 circle(canvas, 16f, 16.5f, 2.8f)
                 line(canvas, 10.8f, 16f, 13.2f, 16f)
+            }
+            Icon.MORE -> {                        // tiga titik
+                fill()
+                circle(canvas, 6f, 12f, 1.6f); circle(canvas, 12f, 12f, 1.6f); circle(canvas, 18f, 12f, 1.6f)
+                stroke()
+            }
+            Icon.MIC -> {                         // mikrofon
+                roundRect(canvas, 9f, 3f, 15f, 13f, 3f)
+                poly(canvas, false, 6f, 11f, 6.5f, 14.5f, 9f, 17f, 12f, 17.8f, 15f, 17f, 17.5f, 14.5f, 18f, 11f)
+                line(canvas, 12f, 17.8f, 12f, 21f)
+                line(canvas, 9f, 21f, 15f, 21f)
+            }
+            Icon.SELECT_ALL -> {                  // bingkai putus-putus berisi kotak
+                roundRect(canvas, 4f, 4f, 20f, 20f, 2.5f)
+                roundRect(canvas, 8.5f, 8.5f, 15.5f, 15.5f, 1f)
+            }
+            Icon.COPY -> {                        // dua lembar bertumpuk
+                roundRect(canvas, 4f, 4f, 15f, 15f, 2f)
+                roundRect(canvas, 9f, 9f, 20f, 20f, 2f)
+            }
+            Icon.CUT -> {                         // gunting
+                circle(canvas, 7f, 17f, 2.6f); circle(canvas, 17f, 17f, 2.6f)
+                line(canvas, 8.6f, 15f, 17f, 4f)
+                line(canvas, 15.4f, 15f, 7f, 4f)
+            }
+            Icon.PASTE -> {                       // papan klip dengan baris teks
+                roundRect(canvas, 5f, 6f, 19f, 21f, 2f)
+                roundRect(canvas, 9f, 3f, 15f, 8f, 1.5f)
+                line(canvas, 9f, 13f, 15f, 13f)
+                line(canvas, 9f, 17f, 13f, 17f)
+            }
+            Icon.PALETTE -> {                     // palet warna
+                circle(canvas, 12f, 12f, 9f)
+                circle(canvas, 8f, 10f, 1.1f); circle(canvas, 12f, 7.5f, 1.1f); circle(canvas, 16f, 10f, 1.1f)
+            }
+            Icon.TEXT_STYLE -> {                  // huruf A bergaris bawah
+                poly(canvas, false, 5f, 17f, 12f, 4f, 19f, 17f)
+                line(canvas, 8f, 12f, 16f, 12f)
+                line(canvas, 5f, 21f, 19f, 21f)
             }
             Icon.RESIZE -> {                      // panah naik-turun dengan garis pegangan
                 line(canvas, 12f, 4f, 12f, 20f)

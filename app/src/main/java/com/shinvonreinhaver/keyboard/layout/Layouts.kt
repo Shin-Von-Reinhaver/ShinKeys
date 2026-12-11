@@ -22,6 +22,9 @@ object LetterArrangement {
     fun rowsOf(index: Int): List<String> = rows[index.coerceIn(0, rows.size - 1)]
 }
 
+/** Tombol tambahan di tata letak: baris panah kecil, panah kiri/kanan di samping spasi, dan tombol emoji. */
+data class LayoutExtras(val arrows: Boolean = false, val extended: Boolean = false, val emojiKey: Boolean = false)
+
 object Layouts {
 
     private fun c(label: String, hint: String? = null, mirror: Boolean = false) =
@@ -31,30 +34,47 @@ object Layouts {
         "1234567890".map { c(it.toString()) }, 0f, 5
     )
 
-    private fun bottomRow(kind: FieldKind, enterIcon: Icon, layerKey: Key): Row {
+    private fun bottomRow(kind: FieldKind, enterIcon: Icon, layerKey: Key, extras: LayoutExtras = LayoutExtras()): Row {
         val left = when (kind) {
             FieldKind.EMAIL -> c("@")
             FieldKind.URL -> c("/")
             else -> c(",")
         }
-        return Row(
-            listOf(
-                layerKey,
-                left,
-                Key("", KeyType.GLOBE, null, 1f, special = true, icon = Icon.GLOBE),
-                Key(" ", KeyType.SPACE, null, 4f),
-                c("."),
-                Key("", KeyType.ENTER, null, 1.5f, special = true, icon = enterIcon)
-            )
-        )
+        // lebar total baris tetap 10 satuan: spasi mengecil saat tombol tambahan dipakai
+        val arrowW = if (extras.emojiKey) 0.75f else 1f
+        val spaceW = 4f - (if (extras.emojiKey) 1f else 0f) - (if (extras.extended) 2f * arrowW else 0f)
+        val keys = ArrayList<Key>()
+        keys += layerKey
+        keys += left
+        if (extras.emojiKey) keys += Key("", KeyType.EMOJI, null, 1f, special = true, icon = Icon.EMOJI)
+        keys += Key("", KeyType.GLOBE, null, 1f, special = true, icon = Icon.GLOBE)
+        if (extras.extended) keys += Key("", KeyType.ARROW_LEFT, null, arrowW, special = true, icon = Icon.ARROW_LEFT)
+        keys += Key(" ", KeyType.SPACE, null, spaceW.coerceAtLeast(1.5f))
+        if (extras.extended) keys += Key("", KeyType.ARROW_RIGHT, null, arrowW, special = true, icon = Icon.ARROW_RIGHT)
+        keys += c(".")
+        keys += Key("", KeyType.ENTER, null, 1.5f, special = true, icon = enterIcon)
+        return Row(keys)
     }
+
+    /** Baris panah (atas, bawah, kiri, kanan) yang lebih pendek dari baris huruf, seperti di FUTO. */
+    private fun arrowRow() = Row(
+        listOf(
+            Key("", KeyType.ARROW_UP, null, 1f, special = true, icon = Icon.ARROW_UP),
+            Key("", KeyType.ARROW_DOWN, null, 1f, special = true, icon = Icon.ARROW_DOWN),
+            Key("", KeyType.ARROW_LEFT, null, 1f, special = true, icon = Icon.ARROW_LEFT),
+            Key("", KeyType.ARROW_RIGHT, null, 1f, special = true, icon = Icon.ARROW_RIGHT)
+        ),
+        0f, 2, com.shinvonreinhaver.keyboard.layout.KeyboardMetrics.ARROW_ROW_FACTOR
+    )
+
+    private fun withArrows(rows: List<Row>, extras: LayoutExtras): List<Row> = if (extras.arrows) rows + arrowRow() else rows
 
     // simbol kecil (tahan tombol) menurut POSISI tombol, supaya sama di semua susunan huruf
     private const val HINTS_ROW1 = "1234567890"
     private const val HINTS_ROW2 = "@#\$_&-+()/"
     private const val HINTS_ROW3 = "\\%*\"':;"
 
-    fun letters(kind: FieldKind, numberRow: Boolean, enterIcon: Icon, arrangement: Int = 0): Layout {
+    fun letters(kind: FieldKind, numberRow: Boolean, enterIcon: Icon, arrangement: Int = 0, extras: LayoutExtras = LayoutExtras()): Layout {
         val r = LetterArrangement.rowsOf(arrangement)
         fun keys(chars: String, hints: String, mirrorAt: Int) = chars.mapIndexed { i, ch ->
             c(ch.toString(), hints.getOrNull(i)?.toString(), mirror = i == mirrorAt)
@@ -71,11 +91,11 @@ object Layouts {
         val rows = mutableListOf<Row>()
         if (numberRow) rows += digitsRow()
         rows += row1; rows += row2; rows += row3
-        rows += bottomRow(kind, enterIcon, symKey)
-        return Layout(rows)
+        rows += bottomRow(kind, enterIcon, symKey, extras)
+        return Layout(withArrows(rows, extras))
     }
 
-    fun symbols1(kind: FieldKind, enterIcon: Icon): Layout {
+    fun symbols1(kind: FieldKind, enterIcon: Icon, extras: LayoutExtras = LayoutExtras()): Layout {
         val row1 = digitsRow()
         val row2 = Row("@#$%&-+()".map { c(it.toString()) }, 0f, 5)
         val row3 = Row(
@@ -85,10 +105,10 @@ object Layouts {
             0f, 5
         )
         val abc = Key("ABC", KeyType.LETTERS, null, 1.5f, special = true)
-        return Layout(listOf(row1, row2, row3, bottomRow(kind, enterIcon, abc)))
+        return Layout(withArrows(listOf(row1, row2, row3, bottomRow(kind, enterIcon, abc, extras)), extras))
     }
 
-    fun symbols2(kind: FieldKind, enterIcon: Icon): Layout {
+    fun symbols2(kind: FieldKind, enterIcon: Icon, extras: LayoutExtras = LayoutExtras()): Layout {
         val row1 = Row("~`|\u2022\u221A\u03C0\u00F7\u00D7\u00B6\u2206".map { c(it.toString()) }, 0f, 5)
         val row2 = Row("\u00A3\u00A2\u20AC\u00A5^\u00B0={}".map { c(it.toString()) }, 0f, 5)
         val row3 = Row(
@@ -98,6 +118,6 @@ object Layouts {
             0f, 5
         )
         val abc = Key("ABC", KeyType.LETTERS, null, 1.5f, special = true)
-        return Layout(listOf(row1, row2, row3, bottomRow(kind, enterIcon, abc)))
+        return Layout(withArrows(listOf(row1, row2, row3, bottomRow(kind, enterIcon, abc, extras)), extras))
     }
 }
