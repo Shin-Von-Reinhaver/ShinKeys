@@ -1,7 +1,9 @@
 package com.shinvonreinhaver.keyboard.ime
 
 import android.content.ClipboardManager
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
@@ -24,6 +26,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.shinvonreinhaver.keyboard.data.BlacklistStore
 import com.shinvonreinhaver.keyboard.data.ChangeBatcher
 import com.shinvonreinhaver.keyboard.data.ClipboardStore
 import com.shinvonreinhaver.keyboard.data.Effect
@@ -41,7 +44,10 @@ import com.shinvonreinhaver.keyboard.layout.Layer
 import com.shinvonreinhaver.keyboard.settings.SettingsActivity
 import com.shinvonreinhaver.keyboard.lexicon.LanguageData
 import com.shinvonreinhaver.keyboard.suggest.EmailSuggester
+import com.shinvonreinhaver.keyboard.suggest.EmojiSuggest
 import com.shinvonreinhaver.keyboard.suggest.Suggestion
+import com.shinvonreinhaver.keyboard.text.TextStyles
+import com.shinvonreinhaver.keyboard.view.ActionsPanelView
 import com.shinvonreinhaver.keyboard.swipe.SwipeKey
 import com.shinvonreinhaver.keyboard.theme.BackgroundDrawable
 import com.shinvonreinhaver.keyboard.theme.KbTheme
@@ -64,7 +70,7 @@ import java.util.concurrent.Executors
 
 class KeyboardService : InputMethodService(), KeyboardView.Listener,
     EditPanelView.Host, EmojiPanelView.Host, ClipboardPanelView.Host, TranslatePanelView.Host,
-    ResizeOverlayView.Host {
+    ResizeOverlayView.Host, ActionsPanelView.Host {
 
     private lateinit var prefs: Prefs
     private lateinit var emails: EmailStore
@@ -87,6 +93,21 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     /** Koreksi terakhir, untuk dibatalkan dengan satu kali hapus. */
     private class Undo(val original: String, val corrected: String, val trailing: String)
     private var lastCorrection: Undo? = null
+
+    // fitur mengetik
+    private var pendingAutoSpace = false            // spasi otomatis setelah tanda baca (bila diaktifkan)
+    private var lastBlock: String? = null           // teks yang baru ditempel/disisipkan, untuk "hapus teks tempel"
+    private var deleteSwipeWords = 0                // kata terpilih oleh geser dari tombol hapus
+    private var recentClip: String? = null          // saran "Tempel" dari clipboard terbaru
+    private var recentClipAt = 0L
+    @Volatile private var emojiData: EmojiSuggest = EmojiSuggest.EMPTY
+    private lateinit var blacklist: BlacklistStore
+
+    // bar saran: panah (tampil/sembunyi toolbar), saran, dan mikrofon
+    private var chevron: IconView? = null
+    private var mic: IconView? = null
+    private var listening = false
+    private var voice: VoiceInput? = null
 
     // Pantau perubahan pengaturan: perubahan beruntun digabung, lalu keyboard aktif diperbarui seketika (tanpa restart).
     private var prefsSub: Prefs.Subscription? = null
@@ -119,11 +140,17 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         try {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val clip = cm.primaryClip ?: return@OnPrimaryClipChangedListener
-            if (clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) {
-                return@OnPrimaryClipChangedListener
-            }
+            val sensitiveClip = clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true
+            if (sensitiveClip && !prefs.clipSensitive) return@OnPrimaryClipChangedListener
             val text = clip.getItemAt(0)?.coerceToText(this)?.toString()
-            if (!text.isNullOrBlank()) clips.add(text)
+            if (!text.isNullOrBlank()) {
+                clips.add(text)
+                if (!sensitiveClip) {                        // isi sensitif tidak pernah ditawarkan di bar saran
+                    recentClip = text
+                    recentClipAt = SystemClock.uptimeMillis()
+                    updateSuggestions()
+                }
+            }
         } catch (_: Exception) {
         }
     }
@@ -134,6 +161,13 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         emails = EmailStore(this)
         words = WordStore.of(this)          // satu instance bersama layar pengaturan (tidak ada cache ganda)
         shortcuts = ShortcutStore.of(this)
+        blacklist = BlacklistStore.of(this)
+        worker.execute {
+            try {
+                assets.open("emoji_keywords.txt").bufferedReader().useLines { emojiData = EmojiSuggest.parse(it) }
+            } catch (_: Exception) {
+            }
+        }
         clips = ClipboardStore(this)
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
             .addPrimaryClipChangedListener(clipListener)
@@ -145,6 +179,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         prefsSub?.close()
         prefsSub = null
         changes.cancel()
+        voice?.stop()
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
             .removePrimaryClipChangedListener(clipListener)
         words.flush()
@@ -154,6 +189,16 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
 
     // Tanpa mode layar penuh di landscape, supaya keyboard split tetap kelihatan normal.
     override fun onEvaluateFullscreenMode(): Boolean = false
+
+    /** Sembunyikan keyboard layar saat keyboard fisik/USB terpasang (bila diaktifkan di pengaturan). */
+    override fun onEvaluateInputViewShown(): Boolean {
+        val show = super.onEvaluateInputViewShown()
+        if (!::prefs.isInitialized || !prefs.hideOnHwKeyboard) return show
+        val c = resources.configuration
+        val hardware = c.keyboard != android.content.res.Configuration.KEYBOARD_NOKEYS &&
+            c.hardKeyboardHidden != android.content.res.Configuration.HARDKEYBOARDHIDDEN_YES
+        return if (hardware) false else show
+    }
 
     override fun onCreateInputView(): View {
         val r = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -174,6 +219,12 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
             setPadding(dpi(4f), 0, dpi(4f), 0)
         }
         slots.clear()
+        val chev = IconView(this).apply {
+            icon = Icon.ARROW_UP
+            iconDp = 18f
+            setOnClickListener { haptic(); prefs.showToolbar = !prefs.showToolbar }
+        }
+        sb.addView(chev, LinearLayout.LayoutParams(dpi(36f), ViewGroup.LayoutParams.MATCH_PARENT))
         repeat(3) { i ->
             val t = TextView(this).apply {
                 setCappedSp(16f)
@@ -188,7 +239,15 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
                 setMargins(dpi(2f), dpi(3f), dpi(2f), dpi(3f))
             })
         }
-        r.addView(sb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)))
+        val micView = IconView(this).apply {
+            icon = Icon.MIC
+            iconDp = 20f
+            setOnClickListener { haptic(); toggleVoice() }
+        }
+        sb.addView(micView, LinearLayout.LayoutParams(dpi(40f), ViewGroup.LayoutParams.MATCH_PARENT))
+        chevron = chev
+        mic = micView
+        r.addView(sb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(KeyboardMetrics.SUGGEST_DP)))
 
         val cont = FrameLayout(this)
         val kv = KeyboardView(this).also { it.listener = this }
@@ -231,6 +290,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        voice?.stop()
         currentInputConnection?.let { learnLastToken(it) }
         words.flush()
         super.onFinishInputView(finishingInput)
@@ -241,6 +301,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         // panel yang terbuka dibangun untuk ukuran lama; kembali ke keyboard agar tidak terpotong setelah rotasi
         if (activePanel != null) showKeyboardPanel()
         applyAll()
+        updateInputViewShown()
     }
 
     // ---------- tampilan ----------
@@ -273,6 +334,9 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
 
         rebuildToolbar()
         refreshSuggestionColors()
+        toolbarScroll?.visibility = if (prefs.showToolbar) View.VISIBLE else View.GONE
+        suggestionBar?.visibility = if (prefs.showSuggestBar) View.VISIBLE else View.GONE
+        slots.getOrNull(2)?.visibility = if (prefs.suggestCount >= 3) View.VISIBLE else View.GONE
 
         kv.configure(
             KeyboardSetup.layout(prefs, layer, fieldKind, enterIcon()),
@@ -289,6 +353,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         if (Effect.VISUAL in effects) applyAll()
         if (Effect.PANEL in effects) rebuildActivePanel()
         if (Effect.CAPS in effects) autoCap()
+        if (Effect.WINDOW in effects) updateInputViewShown()
         if (Effect.SUGGEST in effects || Effect.VISUAL in effects) updateSuggestions()
     }
 
@@ -313,31 +378,56 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
 
     private class ToolItem(val id: String, val icon: Icon, val desc: String, val active: Boolean, val action: () -> Unit)
 
-    private fun rebuildToolbar() {
-        val tb = toolbar ?: return
-        tb.removeAllViews()
+    /** Semua aksi yang tersedia, menurut urutan pilihan pengguna (yang disembunyikan tetap ada di panel "Semua aksi"). */
+    private fun allActions(): List<ToolItem> {
         val split = prefs.effectiveSplit(this)
-        val visible = ToolbarItems.visible(prefs.toolbarHidden)
-        val items = listOf(
+        val byId = listOf(
             ToolItem("emoji", Icon.EMOJI, "Emoji", false) { showPanel { EmojiPanelView(this, this) } },
-            ToolItem("clipboard", Icon.CLIPBOARD, "Riwayat clipboard", false) { showPanel { ClipboardPanelView(this, this, clips) } },
-            ToolItem("edit", Icon.EDIT, "Pengeditan teks", false) { showPanel { EditPanelView(this, this) } },
+            ToolItem("selectall", Icon.SELECT_ALL, "Pilih semua", false) { selectAll() },
+            ToolItem("clipboard", Icon.CLIPBOARD, "Papan klip", false) { showPanel { ClipboardPanelView(this, this, clips) } },
+            ToolItem("edit", Icon.EDIT, "Editor teks", false) { showPanel { EditPanelView(this, this) } },
             ToolItem("translate", Icon.TRANSLATE, "Terjemahkan", false) { showPanel { TranslatePanelView(this, this, prefs) } },
+            ToolItem("undo", Icon.UNDO, "Urungkan", false) { sendCtrl(KeyEvent.KEYCODE_Z, false) },
+            ToolItem("redo", Icon.REDO, "Ulangi", false) { sendCtrl(KeyEvent.KEYCODE_Z, true) },
+            ToolItem("copy", Icon.COPY, "Salin", false) { copy() },
+            ToolItem("cut", Icon.CUT, "Potong", false) { cut() },
+            ToolItem("paste", Icon.PASTE, "Tempel", false) { paste() },
+            ToolItem("voice", Icon.MIC, "Pengetikan suara", listening) { toggleVoice() },
             ToolItem("split", Icon.SPLIT, if (split) "Matikan keyboard terpisah" else "Nyalakan keyboard terpisah", split) {
                 prefs.splitMode = !prefs.splitMode
             },
-            ToolItem("resize", Icon.RESIZE, "Ubah ukuran keyboard", false) {
+            ToolItem("resize", Icon.RESIZE, "Ubah ukuran", false) {
                 showPanel(overKeyboard = true) { ResizeOverlayView(this, this, prefs) }
             },
             ToolItem("incognito", Icon.INCOGNITO, if (prefs.incognito) "Matikan mode penyamaran" else "Nyalakan mode penyamaran", prefs.incognito) {
                 prefs.incognito = !prefs.incognito
             },
-            ToolItem("undo", Icon.UNDO, "Urungkan", false) { sendCtrl(KeyEvent.KEYCODE_Z, false) },
-            ToolItem("redo", Icon.REDO, "Ulangi", false) { sendCtrl(KeyEvent.KEYCODE_Z, true) },
+            ToolItem("theme", Icon.PALETTE, "Ganti tema", false) { cycleTheme() },
+            ToolItem("wordstyle", Icon.TEXT_STYLE, "Gaya teks", false) { applyWordStyle() },
+            ToolItem("left", Icon.ARROW_LEFT, "Panah kiri", false) { sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT) },
+            ToolItem("right", Icon.ARROW_RIGHT, "Panah kanan", false) { sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT) },
+            ToolItem("up", Icon.ARROW_UP, "Panah atas", false) { sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP) },
+            ToolItem("down", Icon.ARROW_DOWN, "Panah bawah", false) { sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_DOWN) },
             ToolItem("settings", Icon.SETTINGS, "Pengaturan ShinKey", false) {
                 startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-        ).filter { it.id in visible }
+        ).associateBy { it.id }
+        return ToolbarItems.ordered(prefs.toolbarOrder).mapNotNull { byId[it.id] }
+    }
+
+    private fun rebuildToolbar() {
+        val tb = toolbar ?: return
+        tb.removeAllViews()
+        val everything = allActions()
+        val visible = ToolbarItems.visible(prefs.toolbarOrder, prefs.toolbarHidden).toSet()
+        val more = ToolItem("more", Icon.MORE, "Semua aksi", false) {
+            showPanel {
+                ActionsPanelView(this, this, everything.map { item ->
+                    ActionsPanelView.Entry(item.icon, item.desc) { close(); item.action() }
+                })
+            }
+        }
+        val items = listOf(more) + everything.filter { it.id in visible }
         val minItem = dpi(44f)
         val (l, rt) = KeyboardMetrics.horizontalInsets(totalWidthPx(), prefs.kbWidthPct, prefs.kbAlign)
         val fits = items.size * minItem <= totalWidthPx() - l - rt
@@ -355,7 +445,102 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         if (fits) toolbarScroll?.scrollTo(0, 0)
     }
 
+    private fun cycleTheme() {
+        val order = Themes.order
+        prefs.themeIndex = order[(order.indexOf(prefs.themeIndex) + 1) % order.size]
+    }
+
+    /** Ganti gaya teks terpilih (atau kata terakhir sebelum kursor): Biasa, Tebal, Miring, dst. */
+    private fun applyWordStyle() {
+        val ic = currentInputConnection ?: return
+        val sel = ic.getSelectedText(0)?.toString()
+        if (!sel.isNullOrEmpty()) {
+            val out = TextStyles.cycle(sel).second
+            ic.commitText(out, 1)
+            // pilih lagi hasilnya supaya ketukan berikutnya langsung berganti ke gaya selanjutnya
+            val end = ic.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)?.selectionStart
+            if (end != null && end >= out.length) ic.setSelection(end - out.length, end)
+            return
+        }
+        val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
+        val m = Regex("[\\p{L}\\p{N}]+$").find(before)
+        if (m == null) {
+            toast("Pilih teks atau ketik kata dulu")
+            return
+        }
+        val out = TextStyles.cycle(m.value).second
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(m.value.length, 0)
+        ic.commitText(out, 1)
+        ic.endBatchEdit()
+    }
+
+    // ---------- pengetikan suara ----------
+
+    private val voiceCallbacks = object : VoiceInput.Callbacks {
+        override fun onListening(on: Boolean) {
+            listening = on
+            refreshSuggestionColors()
+            rebuildToolbar()
+            if (on) {
+                showSuggestionTexts(emptyList())
+                slots.getOrNull(1)?.text = "Mendengarkan..."
+            } else {
+                updateSuggestions()
+            }
+        }
+
+        override fun onPartial(text: String) {
+            slots.getOrNull(1)?.text = text
+        }
+
+        override fun onFinal(text: String) {
+            val ic = currentInputConnection ?: return
+            val tail = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+            val lead = if (tail.isNotEmpty() && !tail.last().isWhitespace()) " " else ""
+            ic.commitText("$lead$text ", 1)
+            autoCap()
+            updateSuggestions()
+        }
+
+        override fun onError(message: String) {
+            toast(message)
+            updateSuggestions()
+        }
+    }
+
+    private fun toggleVoice() {
+        if (!prefs.voiceInput) return
+        val v = voice ?: VoiceInput(this, voiceCallbacks).also { voice = it }
+        if (v.active) {
+            v.stop()
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            startActivity(Intent(this, VoicePermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            toast("Izinkan mikrofon, lalu ketuk mikrofon lagi")
+            return
+        }
+        if (!v.isAvailable()) {
+            toast("Pengenal suara tidak tersedia di perangkat ini")
+            return
+        }
+        v.start(if (prefs.lang == "id") "id-ID" else "en-US", prefs.voiceOffline)
+    }
+
     private fun refreshSuggestionColors() {
+        chevron?.apply {
+            icon = if (prefs.showToolbar) Icon.ARROW_UP else Icon.ARROW_DOWN
+            tint = theme.text
+            pressedColor = withAlpha(theme.text, 28)
+            contentDescription = if (prefs.showToolbar) "Sembunyikan toolbar" else "Tampilkan toolbar"
+        }
+        mic?.apply {
+            visibility = if (prefs.voiceInput) View.VISIBLE else View.GONE
+            tint = if (listening) theme.accent else theme.text
+            pressedColor = withAlpha(theme.text, 28)
+            contentDescription = if (listening) "Hentikan pengetikan suara" else "Pengetikan suara"
+        }
         slots.forEachIndexed { i, t ->
             t.setTextColor(theme.text)
             t.typeface = if (i == 0) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
@@ -368,7 +553,8 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
 
     private fun showSuggestionTexts(list: List<Suggestion>) {
         slots.forEachIndexed { i, t ->
-            val text = list.getOrNull(i)?.text.orEmpty()
+            val sug = list.getOrNull(i)
+            val text = sug?.display ?: sug?.text.orEmpty()
             t.text = text
             t.isClickable = text.isNotEmpty()
             t.contentDescription = if (text.isEmpty()) null else "Saran: $text"
@@ -402,7 +588,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         panelOverKeyboard = false
     }
 
-    override fun gridRows(): Int = KeyboardSetup.rows(prefs)
+    override fun gridRows(): Float = KeyboardSetup.rows(prefs)
 
     override fun close() {
         showKeyboardPanel()
@@ -455,7 +641,9 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     override fun onKey(key: Key, viaHint: Boolean) {
         val ic = currentInputConnection ?: return
         swipeSeq++
-        if (key.type != KeyType.BACKSPACE) { lastCorrection = null; lastSwipe = null }
+        val wantSpace = pendingAutoSpace
+        pendingAutoSpace = false
+        if (key.type != KeyType.BACKSPACE) { lastCorrection = null; lastSwipe = null; lastBlock = null }
         when (key.type) {
             KeyType.CHAR -> {
                 val text = if (viaHint) (key.hint ?: return)
@@ -464,7 +652,14 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
                     tryAutoCorrect(ic, text)
                     if (text[0] != '.') learnLastToken(ic)
                 } else if (!isLetterOrDigitStart(text)) learnLastToken(ic)
+                // "Otomatis spasi": huruf/angka yang diketik tepat setelah tanda baca diberi spasi di depannya
+                if (wantSpace && prefs.autoSpacePunct && fieldKind == FieldKind.NORMAL && !sensitive &&
+                    text.isNotEmpty() && text[0].isLetterOrDigit()) {
+                    val last = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+                    if (last.length == 1 && last[0] in ",.!?;:") ic.commitText(" ", 1)
+                }
                 typeText(ic, text)
+                if (text.length == 1 && text[0] in ",.!?;:") pendingAutoSpace = prefs.autoSpacePunct
             }
             KeyType.SPACE -> space(ic)
             KeyType.BACKSPACE -> backspace(ic)
@@ -481,6 +676,11 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
                 keyboardView?.setShiftState(shift)
                 return
             }
+            KeyType.EMOJI -> { showPanel { EmojiPanelView(this, this) }; return }
+            KeyType.ARROW_LEFT -> { sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT); updateSuggestions(); return }
+            KeyType.ARROW_RIGHT -> { sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT); updateSuggestions(); return }
+            KeyType.ARROW_UP -> { sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP); updateSuggestions(); return }
+            KeyType.ARROW_DOWN -> { sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_DOWN); updateSuggestions(); return }
             KeyType.SYMBOLS -> { layer = Layer.SYMBOLS1; applyAll(); return }
             KeyType.SYMBOLS2 -> { layer = Layer.SYMBOLS2; applyAll(); return }
             KeyType.LETTERS -> { layer = Layer.LETTERS; applyAll(); return }
@@ -508,6 +708,15 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     }
 
     private fun space(ic: InputConnection) {
+        // "Sisipan prediksi cepat": spasi menyisipkan prediksi kata berikutnya walau belum mulai mengetik kata
+        if (prefs.quickInsert && !sensitive && fieldKind == FieldKind.NORMAL) {
+            val s = suggestions.firstOrNull()
+            val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+            if (s != null && s.replaceLen == 0 && s.display == null && !s.isEmail && before.isNotEmpty() && before.last() == ' ') {
+                applySuggestion(0)
+                return
+            }
+        }
         tryAutoCorrect(ic, " ")
         learnLastToken(ic)
         if (prefs.doubleSpace && !sensitive && fieldKind == FieldKind.NORMAL) {
@@ -522,8 +731,18 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     }
 
     private fun backspace(ic: InputConnection) {
+        // "Hapus teks tempel": satu kali hapus tepat setelah menempel/menyisipkan menghapus seluruh teks itu
+        val block = lastBlock
+        lastBlock = null
+        if (prefs.deletePasted && block != null && block.isNotEmpty()) {
+            val b = ic.getTextBeforeCursor(block.length, 0)?.toString()
+            if (b == block) {
+                ic.deleteSurroundingText(block.length, 0)
+                return
+            }
+        }
         if (undoSwipe(ic)) return
-        if (undoCorrection(ic)) return
+        if (prefs.undoAutocorrect && undoCorrection(ic)) return
         val sel = ic.getSelectedText(0)
         if (!sel.isNullOrEmpty()) {
             ic.commitText("", 1)
@@ -546,6 +765,23 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         } else {
             sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         }
+    }
+
+    /** Geser dari tombol hapus: pilih kata demi kata ke kiri (Ctrl+Shift+Kiri/Kanan). Selesai: hapus pilihan. */
+    override fun onDeleteSwipe(words: Int) {
+        val meta = KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON
+        var cur = deleteSwipeWords
+        while (cur < words) { sendKeyMeta(KeyEvent.KEYCODE_DPAD_LEFT, meta); cur++ }
+        while (cur > words) { sendKeyMeta(KeyEvent.KEYCODE_DPAD_RIGHT, meta); cur-- }
+        deleteSwipeWords = words
+    }
+
+    override fun onDeleteSwipeEnd() {
+        val ic = currentInputConnection
+        if (ic != null && deleteSwipeWords > 0 && !ic.getSelectedText(0).isNullOrEmpty()) ic.commitText("", 1)
+        deleteSwipeWords = 0
+        autoCap()
+        updateSuggestions()
     }
 
     override fun onSpaceSwipe(steps: Int) {
@@ -610,6 +846,8 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
             fixed = d.corrector.correct(word, words.get(prefs.lang), allowCapitalized = sentenceStart)
         }
         val replacement = fixed ?: return
+        // kata dari daftar terlarang tidak pernah dipakai sebagai hasil koreksi (pintasan teks pengguna dikecualikan)
+        if (shortcuts.lookup(word) == null && blacklist.contains(replacement)) return
         ic.beginBatchEdit()
         ic.deleteSurroundingText(word.length, 0)
         ic.commitText(replacement, 1)
@@ -654,7 +892,8 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         }
     }
 
-    private fun commitSwipe(found: List<String>, shiftState: Int) {
+    private fun commitSwipe(candidates: List<String>, shiftState: Int) {
+        val found = candidates.filterNot { blacklist.contains(it) }
         if (found.isEmpty()) return
         val ic = currentInputConnection ?: return
         fun cased(w: String) = when (shiftState) {
@@ -667,13 +906,14 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         val tail = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
         val lead = if (tail.isNotEmpty() && (tail.last().isLetterOrDigit() || tail.last() in ",.;:!?")) " " else ""
         val best = cased(found[0])
-        val text = "$lead$best "
+        val trail = if (prefs.swipeSpace) " " else ""
+        val text = "$lead$best$trail"
         ic.commitText(text, 1)                       // tepat satu kali
         lastSwipe = text
         if (shift == 1) { shift = 0; keyboardView?.setShiftState(0) }
         autoCap()
         // kandidat alternatif di bar saran; memilihnya mengganti kata hasil swipe
-        suggestions = found.map { Suggestion(cased(it), best.length + 1, true, false) }
+        suggestions = found.map { Suggestion(cased(it), best.length + trail.length, prefs.swipeSpace, false) }
         showSuggestionTexts(suggestions)
     }
 
@@ -712,10 +952,13 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     private fun updateSuggestions() {
         val ic = currentInputConnection
         val out = ArrayList<Suggestion>()
+        val limit = prefs.suggestCount
+        var prefix = ""
         if (ic != null && !sensitive && activePanel == null) {
             val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: ""
             val token = tokenRegex.find(before)?.value ?: ""
             val word = wordRegex.find(before)?.value ?: ""
+            if (token == word) prefix = word
 
             if (prefs.emailSuggest) {
                 val wantEmail = fieldKind == FieldKind.EMAIL || token.contains('@') ||
@@ -726,34 +969,72 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
                     }
                 }
             }
+            // teks yang baru disalin tampil sebagai saran "Tempel" selama 2 menit, sampai mulai mengetik
+            val clip = recentClip
+            if (prefs.clipSuggest && !prefs.incognito && clip != null && token.isEmpty() &&
+                SystemClock.uptimeMillis() - recentClipAt < 120_000L) {
+                val oneLine = clip.replace('\n', ' ').trim()
+                out += Suggestion(clip, 0, false, false, "Tempel: " + oneLine.take(18) + if (oneLine.length > 18) "..." else "")
+            }
             // pintasan teks yang sedang diketik utuh: tawarkan hasilnya di posisi pertama
             if (fieldKind == FieldKind.NORMAL && word.isNotEmpty() && token == word) {
                 shortcuts.lookup(word)?.let { out += Suggestion(it, word.length, true, false) }
             }
-            if (out.size < 3 && prefs.wordSuggest && fieldKind == FieldKind.NORMAL && !token.contains('@')) {
+            if (out.size < limit && prefs.wordSuggest && fieldKind == FieldKind.NORMAL && !token.contains('@')) {
                 val needSpaceFirst = word.isEmpty() && before.isNotEmpty() && !before.last().isWhitespace()
                 if (!needSpaceFirst) {
                     val prev = previousWord(before, word.length)
-                    data()?.suggester?.suggest(word, words.get(prefs.lang), 3 - out.size, prev)?.forEach {
-                        val text = if (word.isEmpty() && prev == "<s>") it.replaceFirstChar { c -> c.uppercase() } else it
-                        out += Suggestion(text, word.length, true, false)
-                    }
+                    val want = limit - out.size
+                    // minta lebih banyak lalu buang kata terlarang, supaya slot tetap terisi
+                    data()?.suggester?.suggest(word, words.get(prefs.lang), want + 3, prev)
+                        ?.filterNot { blacklist.contains(it) }?.take(want)?.forEach {
+                            val text = if (word.isEmpty() && prev == "<s>") it.replaceFirstChar { c -> c.uppercase() } else it
+                            out += Suggestion(text, word.length, true, false)
+                        }
+                }
+            }
+            // prediksi emoji untuk kata yang sedang diketik (menggantikan kata itu bila dipilih)
+            if (prefs.emojiSuggest && fieldKind == FieldKind.NORMAL && word.length >= 2 && token == word) {
+                emojiData.suggest(word).firstOrNull()?.let { e ->
+                    while (out.size >= limit) out.removeAt(out.size - 1)
+                    out += Suggestion(e, word.length, true, false)
                 }
             }
         }
-        suggestions = out
-        showSuggestionTexts(out)
+        updateSmartHit(prefix)
+        suggestions = out.take(limit)
+        showSuggestionTexts(suggestions)
+    }
+
+    /** "Smart key-hit": beri tahu keyboard huruf mana yang masih bisa melanjutkan kata yang sedang diketik. */
+    private fun updateSmartHit(prefix: String) {
+        val kv = keyboardView ?: return
+        val d = data()
+        if (!prefs.smartHit || d == null || prefix.length < 1 || layer != Layer.LETTERS || sensitive || fieldKind != FieldKind.NORMAL) {
+            kv.letterOk = null
+            return
+        }
+        val base = prefix.lowercase()
+        val learned = words.get(prefs.lang)
+        kv.letterOk = { c ->
+            val p = base + c.lowercaseChar()
+            !d.lexicon.prefixRange(p).isEmpty() || learned.keys.any { it.startsWith(p) }
+        }
     }
 
     private fun applySuggestion(index: Int) {
         val s = suggestions.getOrNull(index) ?: return
         val ic = currentInputConnection ?: return
         haptic()
+        val isClip = s.display != null
         ic.beginBatchEdit()
         if (s.replaceLen > 0) ic.deleteSurroundingText(s.replaceLen, 0)
-        ic.commitText(s.text + if (s.appendSpace) " " else "", 1)
+        ic.commitText(s.text + if (s.appendSpace && prefs.spaceAfterSuggest) " " else "", 1)
         ic.endBatchEdit()
-        if (!prefs.incognito) {
+        if (isClip) {
+            recentClip = null
+            lastBlock = s.text
+        } else if (!prefs.incognito) {
             if (s.isEmail) emails.bump(s.text) else if (prefs.learnWords && !sensitive) words.learn(prefs.lang, s.text.lowercase())
         }
         if (shift == 1) { shift = 0; keyboardView?.setShiftState(0) }
@@ -831,6 +1112,11 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
             return
         }
         ic.performContextMenuAction(android.R.id.paste)
+        lastBlock = try {
+            (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()
+        } catch (_: Exception) {
+            null
+        }
         toast("Ditempel")
         updateSuggestions()
     }
@@ -876,6 +1162,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
 
     override fun commitClip(text: String) {
         currentInputConnection?.commitText(text, 1)
+        lastBlock = text
         close()
     }
 }

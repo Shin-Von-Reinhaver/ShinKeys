@@ -16,6 +16,7 @@ import android.view.View
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
+import com.shinvonreinhaver.keyboard.layout.Accents
 import com.shinvonreinhaver.keyboard.layout.Key
 import com.shinvonreinhaver.keyboard.layout.KeyType
 import com.shinvonreinhaver.keyboard.layout.Layout
@@ -23,6 +24,7 @@ import com.shinvonreinhaver.keyboard.layout.Layouts
 import com.shinvonreinhaver.keyboard.layout.FieldKind
 import com.shinvonreinhaver.keyboard.layout.KeyDescriptions
 import com.shinvonreinhaver.keyboard.layout.KeyboardStyle
+import com.shinvonreinhaver.keyboard.swipe.SmartHit
 import com.shinvonreinhaver.keyboard.swipe.SwipeKey
 import com.shinvonreinhaver.keyboard.swipe.SwipeTracker
 import com.shinvonreinhaver.keyboard.theme.KbTheme
@@ -39,6 +41,10 @@ class KeyboardView(context: Context) : View(context) {
         fun onKeyDown(key: Key)
         fun onKey(key: Key, viaHint: Boolean)
         fun onSpaceSwipe(steps: Int)
+        /** Geser dari tombol hapus ke kiri: [words] = jumlah kata yang kini terpilih (0 = batal). */
+        fun onDeleteSwipe(words: Int)
+        /** Jari diangkat setelah geser hapus: hapus teks yang terpilih. */
+        fun onDeleteSwipeEnd()
         /** Swipe typing selesai: [path] = x0,y0,x1,y1,... dalam piksel view; [keys] = posisi tombol huruf aktual. */
         fun onSwipe(path: FloatArray, keys: List<SwipeKey>)
     }
@@ -76,6 +82,15 @@ class KeyboardView(context: Context) : View(context) {
     private var lip = true
     private var fontScale = 1f
     private var popupOn = true
+    private var accentsOn = true
+    private var quickPeriodOn = true
+    private var spaceCursorOn = true
+    private var swipeDeleteOn = true
+    private var swipeSensitive = false
+    private var optionsDirty = false
+
+    /** Diatur service ("Smart key-hit"): apakah huruf ini masih bisa melanjutkan kata yang sedang diketik. */
+    var letterOk: ((Char) -> Boolean)? = null
 
     init { contentDescription = "Keyboard ShinKey" }
 
@@ -113,6 +128,11 @@ class KeyboardView(context: Context) : View(context) {
         this.lip = style.lip
         this.fontScale = style.fontScale
         this.popupOn = style.popup
+        this.accentsOn = style.accents
+        this.quickPeriodOn = style.quickPeriod
+        this.spaceCursorOn = style.spaceCursor
+        this.swipeDeleteOn = style.swipeDelete
+        this.swipeSensitive = style.swipeSensitive
         this.lettersLayer = lettersLayer
         this.shiftState = shiftState
         this.spaceLabel = spaceLabel
@@ -146,11 +166,15 @@ class KeyboardView(context: Context) : View(context) {
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         val rows = layout.rows
-        val rowH = (h - 2 * vPad()) / rows.size
+        // tinggi baris proporsional: baris panah lebih pendek daripada baris huruf
+        val totalFactor = rows.sumOf { it.height.toDouble() }.toFloat().coerceAtLeast(0.1f)
+        val avail = h - 2 * vPad()
+        var rowTop = vPad()
 
-        for ((ri, row) in rows.withIndex()) {
-            val top = vPad() + ri * rowH
-            val bottom = top + rowH
+        for (row in rows) {
+            val top = rowTop
+            val bottom = top + avail * row.height / totalFactor
+            rowTop = bottom
             if (!split) {
                 val total = row.keys.sumOf { it.weight.toDouble() }.toFloat() + row.indent * 2
                 val unit = w / total
@@ -198,7 +222,7 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun updateSwipeThreshold() {
         val ws = rects.filter { isLetterKey(it.key) }.map { it.r.width() }.sorted()
-        if (ws.isNotEmpty()) tracker.minDistance = ws[ws.size / 2] * 0.9f
+        if (ws.isNotEmpty()) tracker.minDistance = ws[ws.size / 2] * (if (swipeSensitive) 0.55f else 0.9f)
     }
 
     /** Posisi tombol huruf yang sedang tampil (dipakai decoder swipe; mengikuti split/landscape/ukuran). */
@@ -307,6 +331,7 @@ class KeyboardView(context: Context) : View(context) {
             }
         }
         if (popupOn) drawPopups(canvas)
+        drawOptions(canvas)
         drawTrail(canvas)
     }
 
@@ -321,7 +346,7 @@ class KeyboardView(context: Context) : View(context) {
             val id = presses.keyAt(i)
             val p = presses.valueAt(i)
             val k = p.kr.key
-            if (k.type != KeyType.CHAR || p.swipeMode || (id == swipePointer && tracker.isSwipe)) continue
+            if (k.type != KeyType.CHAR || p.swipeMode || p.options != null || (id == swipePointer && tracker.isSwipe)) continue
             val shifted = lettersLayer && shiftState > 0
             val text = when {
                 p.longFired && k.hint != null -> k.hint        // tahan lama: tampilkan simbol yang akan diketik
@@ -354,7 +379,97 @@ class KeyboardView(context: Context) : View(context) {
     /** Gambar ulang view; bila popup aktif, gambar ulang juga area di luar batas view tempat popup muncul. */
     private fun refresh() {
         invalidate()
-        if (popupOn) rootView?.invalidate()
+        var any = false
+        for (i in 0 until presses.size()) if (presses.valueAt(i).options != null) any = true
+        if (popupOn || any || optionsDirty) rootView?.invalidate()
+        optionsDirty = any     // sekali lagi setelah popup hilang, supaya sisa gambar di luar batas view terhapus
+    }
+
+    private val optRect = RectF()
+
+    /** Popup pilihan karakter (aksen, tanda baca, simbol) di atas tombol yang ditahan. */
+    private fun drawOptions(canvas: Canvas) {
+        for (i in 0 until presses.size()) {
+            val p = presses.valueAt(i)
+            val opts = p.options ?: continue
+            val n = opts.size
+            faceRect.set(p.kr.r)
+            faceRect.inset(dp(gapHDp) / 2f, dp(gapVDp) / 2f)
+            val cellH = dp(50f)
+            val top = faceRect.top - cellH + dp(2f)
+            val left = if (p.optDir > 0) p.optStart else p.optStart - p.optCell * n
+            val body = Themes.mix(theme.key, theme.accent, 0.2f)
+            val r = dp(12f)
+            popupRect.set(left, top, left + p.optCell * n, top + cellH)
+            popupRect.offset(0f, dp(1.5f))
+            fill.color = withAlphaPct(Themes.shade(body, 0.45f), 70)
+            canvas.drawRoundRect(popupRect, r, r, fill)
+            popupRect.offset(0f, -dp(1.5f))
+            fill.color = body
+            canvas.drawRoundRect(popupRect, r, r, fill)
+            labelPaint.typeface = Typeface.DEFAULT
+            labelPaint.textSize = minOf(sp(22f) * fontScale, cellH * 0.5f)
+            for (j in 0 until n) {
+                val cl = if (p.optDir > 0) p.optStart + j * p.optCell else p.optStart - (j + 1) * p.optCell
+                val selected = j == p.optionIndex
+                if (selected) {
+                    optRect.set(cl + dp(2f), top + dp(3f), cl + p.optCell - dp(2f), top + cellH - dp(3f))
+                    fill.color = theme.accent
+                    canvas.drawRoundRect(optRect, r * 0.7f, r * 0.7f, fill)
+                }
+                labelPaint.color = if (selected) Themes.onColor(theme.accent) else Themes.ensureContrast(theme.text, body, 4.5)
+                canvas.drawText(opts[j], cl + p.optCell / 2f, baseline(labelPaint, top + cellH / 2f), labelPaint)
+            }
+        }
+    }
+
+    private fun optionsFor(k: Key): List<String> =
+        Accents.options(k.label, k.hint, showHints, accentsOn, quickPeriodOn, lettersLayer && shiftState > 0)
+
+    /** Hitung letak popup: pilihan pertama tepat di atas tombol, memanjang ke kanan (atau ke kiri di dekat tepi kanan). */
+    private fun layoutOptions(p: Press) {
+        val n = p.options?.size ?: return
+        faceRect.set(p.kr.r)
+        faceRect.inset(dp(gapHDp) / 2f, dp(gapVDp) / 2f)
+        var cell = maxOf(dp(40f), faceRect.width())
+        val maxTotal = width - dp(4f)
+        if (cell * n > maxTotal) cell = maxTotal / n
+        val total = cell * n
+        val cx = faceRect.centerX()
+        if (cx - cell / 2f + total <= width - dp(2f)) {
+            p.optDir = 1
+            p.optStart = maxOf(cx - cell / 2f, dp(2f))
+        } else {
+            p.optDir = -1
+            p.optStart = minOf(cx + cell / 2f, width - dp(2f))
+        }
+        p.optCell = cell
+    }
+
+    private fun updateOption(p: Press, x: Float) {
+        val n = p.options?.size ?: return
+        val idx = kotlin.math.floor(((x - p.optStart) * p.optDir) / p.optCell).toInt().coerceIn(0, n - 1)
+        if (idx != p.optionIndex) {
+            p.optionIndex = idx
+            refresh()
+        }
+    }
+
+    /** Geser dari tombol hapus ke kiri memilih kata demi kata; jari diangkat menghapusnya. */
+    private fun handleDeleteSwipe(p: Press, x: Float) {
+        val step = dp(26f)
+        val back = p.downX - x
+        if (!p.swiped && back <= step * 0.8f) return
+        if (!p.swiped) {
+            p.swiped = true
+            uiHandler.removeCallbacks(p.startRepeat)
+            uiHandler.removeCallbacks(p.repeater)
+        }
+        val words = if (back < step * 0.5f) 0 else (back / step + 0.2f).toInt().coerceAtLeast(1)
+        if (words != p.lastSteps) {
+            p.lastSteps = words
+            listener?.onDeleteSwipe(words)
+        }
     }
 
     /** Jejak swipe ringan; hanya selama gesture dan hilang saat jari diangkat. */
@@ -378,9 +493,21 @@ class KeyboardView(context: Context) : View(context) {
         var swiped = false
         var swipeMode = false
         var lastSteps = 0
+        var options: List<String>? = null
+        var optionIndex = 0
+        var optStart = 0f
+        var optCell = 0f
+        var optDir = 1
         val longPress = Runnable {
             longFired = true
-            listener?.onKey(kr.key, true)
+            val opts = optionsFor(kr.key)
+            if (opts.size > 1) {
+                options = opts            // popup pilihan: dipilih dengan menggeser jari, diketik saat jari diangkat
+                optionIndex = 0
+                layoutOptions(this)
+            } else {
+                listener?.onKey(kr.key, true)   // satu simbol saja: langsung diketik
+            }
             refresh()
         }
         val repeater: Runnable = object : Runnable {
@@ -417,8 +544,25 @@ class KeyboardView(context: Context) : View(context) {
         return null
     }
 
+    /** Pencarian tombol dengan "Smart key-hit": di perbatasan huruf, pilih yang cocok dengan kamus. */
+    private fun findKeySmart(x: Float, y: Float): KeyRect? {
+        val kr = findKey(x, y) ?: return null
+        val ok = letterOk ?: return kr
+        if (!lettersLayer || !isLetterKey(kr.key)) return kr
+        val cands = ArrayList<SmartHit.Candidate>()
+        for (r in rects) {
+            if (!isLetterKey(r.key)) continue
+            val dist = kotlin.math.hypot(x - r.r.centerX(), y - r.r.centerY())
+            if (dist <= r.r.width() * 1.3f) cands += SmartHit.Candidate(r.key.label[0], dist)
+        }
+        val letter = SmartHit.pick(cands, kr.r.width() * 0.35f, ok) ?: return kr
+        if (letter == kr.key.label[0]) return kr
+        return rects.filter { isLetterKey(it.key) && it.key.label[0] == letter }
+            .minByOrNull { kotlin.math.hypot(x - it.r.centerX(), y - it.r.centerY()) } ?: kr
+    }
+
     private fun down(id: Int, x: Float, y: Float) {
-        val kr = findKey(x, y) ?: return
+        val kr = findKeySmart(x, y) ?: return
         val p = Press(kr, x)
         presses.put(id, p)
         if (swipeEnabled && lettersLayer && swipePointer == -1 && isLetterKey(kr.key)) {
@@ -427,12 +571,13 @@ class KeyboardView(context: Context) : View(context) {
         }
         listener?.onKeyDown(kr.key)
         when (kr.key.type) {
-            KeyType.BACKSPACE -> {
+            // tombol hapus dan panah: satu aksi langsung, lalu berulang bila ditahan
+            KeyType.BACKSPACE, KeyType.ARROW_LEFT, KeyType.ARROW_RIGHT, KeyType.ARROW_UP, KeyType.ARROW_DOWN -> {
                 listener?.onKey(kr.key, false)
                 p.longFired = true
                 uiHandler.postDelayed(p.startRepeat, 400)
             }
-            KeyType.CHAR -> if (showHints && lettersLayer && kr.key.hint != null) {
+            KeyType.CHAR -> if (lettersLayer && optionsFor(kr.key).isNotEmpty()) {
                 uiHandler.postDelayed(p.longPress, longPressMs)
             }
             KeyType.GLOBE -> uiHandler.postDelayed(p.longPress, 500)
@@ -443,6 +588,10 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun move(id: Int, x: Float, y: Float) {
         val p = presses.get(id) ?: return
+        if (p.options != null) {                 // popup pilihan karakter aktif: jari memilih, bukan menggeser kursor/swipe
+            updateOption(p, x)
+            return
+        }
         if (id == swipePointer) {
             if (p.longFired) tracker.cancel()   // long-press hint sudah aktif: bukan swipe
             if (tracker.move(x, y, letterAt(x, y))) {
@@ -455,7 +604,11 @@ class KeyboardView(context: Context) : View(context) {
             }
         }
         if (!p.longFired && findKey(x, y) !== p.kr) uiHandler.removeCallbacks(p.longPress)  // jari keluar dari tombol
-        if (p.kr.key.type != KeyType.SPACE) return
+        if (p.kr.key.type == KeyType.BACKSPACE && swipeDeleteOn) {
+            handleDeleteSwipe(p, x)
+            return
+        }
+        if (p.kr.key.type != KeyType.SPACE || !spaceCursorOn) return
         val step = dp(18f)
         val dx = x - p.downX
         if (abs(dx) > step * 0.8f) p.swiped = true
@@ -482,6 +635,17 @@ class KeyboardView(context: Context) : View(context) {
                 return
             }
             tracker.reset()
+        }
+        val opts = p.options
+        if (opts != null) {                      // jari diangkat di atas pilihan: ketik karakter itu
+            opts.getOrNull(p.optionIndex)?.let { listener?.onKey(Key(it, KeyType.CHAR, it), true) }
+            refresh()
+            return
+        }
+        if (p.kr.key.type == KeyType.BACKSPACE && p.swiped) {
+            listener?.onDeleteSwipeEnd()
+            refresh()
+            return
         }
         if (!p.longFired && !p.swiped) listener?.onKey(p.kr.key, false)
         refresh()

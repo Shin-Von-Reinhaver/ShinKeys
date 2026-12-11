@@ -26,6 +26,11 @@ object KeyDescriptions {
         KeyType.SYMBOLS2 -> "Simbol lainnya"
         KeyType.LETTERS -> "Huruf"
         KeyType.GLOBE -> "Ganti bahasa"
+        KeyType.EMOJI -> "Emoji"
+        KeyType.ARROW_LEFT -> "Panah kiri"
+        KeyType.ARROW_RIGHT -> "Panah kanan"
+        KeyType.ARROW_UP -> "Panah atas"
+        KeyType.ARROW_DOWN -> "Panah bawah"
         KeyType.CHAR -> charName(key.label, lettersLayer && shiftState > 0)
     }
 

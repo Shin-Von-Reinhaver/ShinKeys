@@ -6,9 +6,10 @@ package com.shinvonreinhaver.keyboard.data
  * PANEL   = bangun ulang panel yang sedang terbuka (warna panel mengikuti tema).
  * SUGGEST = segarkan bar saran.
  * CAPS    = hitung ulang huruf kapital otomatis.
+ * WINDOW  = tampilkan/sembunyikan jendela keyboard (mis. saat keyboard fisik terpasang).
  * LIVE    = dibaca setiap kali dipakai, sehingga langsung berlaku tanpa tindakan tambahan.
  */
-enum class Effect { VISUAL, PANEL, SUGGEST, CAPS, LIVE }
+enum class Effect { VISUAL, PANEL, SUGGEST, CAPS, WINDOW, LIVE }
 
 object SettingEffects {
     private val visual = setOf(Effect.VISUAL)
@@ -35,7 +36,17 @@ object SettingEffects {
         PrefKeys.CUSTOM_TEXT to theme, PrefKeys.CUSTOM_ACCENT to theme,
         PrefKeys.USE_BG_IMAGE to visual, PrefKeys.BG_DIM to visual, PrefKeys.KEY_ALPHA to visual,
         PrefKeys.BG_REV to visual,
-        PrefKeys.LETTER_LAYOUT to visual, PrefKeys.INCOGNITO to visual, PrefKeys.CLIP_RETENTION to live
+        PrefKeys.LETTER_LAYOUT to visual, PrefKeys.INCOGNITO to visual, PrefKeys.CLIP_RETENTION to live,
+        PrefKeys.ARROW_KEYS to visual, PrefKeys.EXTENDED_LAYOUT to visual, PrefKeys.EMOJI_KEY to visual,
+        PrefKeys.ACCENTS to visual, PrefKeys.QUICK_PERIOD to visual, PrefKeys.BIG_TEXT to visual,
+        PrefKeys.SHOW_TOOLBAR to visual, PrefKeys.SHOW_SUGGEST_BAR to visual, PrefKeys.SUGGEST_COUNT to setOf(Effect.VISUAL, Effect.SUGGEST),
+        PrefKeys.TOOLBAR_ORDER to visual, PrefKeys.HIDE_ON_HW_KEYBOARD to setOf(Effect.WINDOW),
+        PrefKeys.UNDO_AUTOCORRECT to live, PrefKeys.QUICK_INSERT to live, PrefKeys.AUTO_SPACE_PUNCT to live,
+        PrefKeys.SPACE_CURSOR to visual, PrefKeys.SWIPE_DELETE to visual, PrefKeys.SWIPE_SPACE to live,
+        PrefKeys.SWIPE_SENSITIVE to visual, PrefKeys.DELETE_PASTED to live, PrefKeys.SPACE_AFTER_SUGGEST to live,
+        PrefKeys.SMART_HIT to suggest, PrefKeys.EMOJI_SUGGEST to suggest,
+        PrefKeys.CLIP_SUGGEST to suggest, PrefKeys.CLIP_MAX to live, PrefKeys.CLIP_SENSITIVE to live,
+        PrefKeys.CLIP_PINNED_TOP to live, PrefKeys.VOICE_INPUT to visual, PrefKeys.VOICE_OFFLINE to live
     )
 
     /** Efek untuk satu kunci; null bila kunci belum dikenal. */
@@ -48,7 +59,7 @@ object SettingEffects {
     fun effectsOf(keys: Collection<String?>): Set<Effect> {
         val out = HashSet<Effect>()
         for (k in keys) {
-            if (k == null) { out += Effect.VISUAL; out += Effect.PANEL; out += Effect.SUGGEST; out += Effect.CAPS; continue }
+            if (k == null) { out += Effect.VISUAL; out += Effect.PANEL; out += Effect.SUGGEST; out += Effect.CAPS; out += Effect.WINDOW; continue }
             out += table[k] ?: setOf(Effect.VISUAL, Effect.SUGGEST)
         }
         return out

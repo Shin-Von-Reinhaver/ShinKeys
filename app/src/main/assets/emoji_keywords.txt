@@ -1,0 +1,83 @@
+# Kata kunci prediksi emoji: kata1,kata2<TAB>emoji emoji (Indonesia dan Inggris). Baris diawali # diabaikan.
+senyum,smile,senang,happy,bahagia	😊 😄
+tertawa,laugh,lol,haha,wkwk	😂 🤣
+sedih,sad	😢 😞
+menangis,nangis,cry	😭
+marah,angry,mad	😠 😡
+cinta,love,sayang	❤️ 😍
+hati,heart	❤️ 💖
+suka,like,setuju	👍
+oke,ok,okay	👌 👍
+bagus,good,great,keren,cool	👍 😎
+terimakasih,thanks,thank	🙏
+tolong,please,doa,pray	🙏
+maaf,sorry	🙏 😔
+selamat,congrats,congratulations	🎉
+ulangtahun,birthday	🎂 🎉
+pesta,party	🎉 🥳
+makan,eat,food,lapar,hungry	🍴 🍕
+minum,drink	🥤 ☕
+kopi,coffee	☕
+teh,tea	🍵
+pizza	🍕
+burger	🍔
+nasi,rice	🍚
+ayam,chicken	🍗 🐔
+kucing,cat	🐱
+anjing,dog	🐶
+ikan,fish	🐟
+burung,bird	🐦
+bunga,flower	🌸 🌹
+matahari,sun,sunny	☀️
+hujan,rain	🌧 ☔
+bulan,moon	🌙
+bintang,star	⭐
+api,fire	🔥
+air,water	💧
+rumah,home,house	🏠
+mobil,car	🚗
+motor,motorcycle	🏍
+pesawat,plane,flight	✈️
+kereta,train	🚆
+sepeda,bicycle	🚲
+uang,money,duit	💰 💸
+kerja,work,kantor,office	💼
+sekolah,school	🏫
+buku,book	📚
+musik,music	🎵
+lagu,song	🎶
+film,movie	🎬
+foto,photo	📷
+telepon,phone,hp	📱
+komputer,computer,laptop	💻
+tidur,sleep,ngantuk,sleepy	😴
+capek,lelah,tired	😩 😫
+sakit,sick	🤒
+takut,scared,afraid	😨
+kaget,shock,wow	😲
+bingung,confused	😕
+malu,shy,embarrassed	😳
+pusing,dizzy	😵
+berpikir,think,hmm	🤔
+halo,hello,hi,hai,dadah,bye,goodbye	👋
+cium,kiss	😘
+peluk,hug	🤗
+kuat,strong	💪
+menang,win,winner,juara	🏆
+bola,football,soccer	⚽
+olahraga,sport,lari,run	🏃
+dunia,world	🌍
+indonesia	🇮 🇩
+waktu,time,jam	⏰
+hadiah,gift	🎁
+natal,christmas	🎄
+setan,devil	😈
+hantu,ghost	👻
+semangat,spirit,fighting	💪 🔥
+keren,awesome,mantap	🔥 👍
+jempol,thumbs	👍
+tepuk,clap,applause	👏
+rindu,miss,kangen	🥺 😢
+bosan,bored	😑 🥱
+kesal,annoyed,jengkel	😤
+gembira,joy,excited	🤩 😄
