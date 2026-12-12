@@ -30,8 +30,8 @@ class KeyboardPreviewView(context: Context) : FrameLayout(context) {
     /** Gambar ulang sesuai [prefs] saat ini. Dipanggil setiap pengaturan berubah. */
     fun show(prefs: Prefs) {
         lastPrefs = prefs
-        val theme = Themes.resolve(prefs)
-        background = BackgroundDrawable(theme.bg, Themes.loadBackground(context, prefs), prefs.bgDim)
+        val theme = Themes.resolve(prefs, context)
+        background = BackgroundDrawable(theme.bg, Themes.loadBackground(context, prefs), prefs.bgDim, theme.bgEnd)
 
         val h = context.dpi(KeyboardSetup.gridHeightDp(context, prefs))
         val lp = layoutParams

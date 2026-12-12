@@ -97,7 +97,8 @@ class UiQualityTest {
         // setiap tema tampil tepat satu kali di pemilih, Custom (4) tetap indeks 4, dan semua punya nama
         assertEquals(Themes.names.indices.toSet(), Themes.order.toSet())
         assertEquals(Themes.order.size, Themes.order.toSet().size)
-        assertEquals(setOf(4), Themes.order.toSet() - Themes.builtinIndices.toSet())
+        // selain tema bawaan murni: hanya Custom (4) dan tema dinamis dari warna sistem
+        assertEquals(setOf(4) + Themes.dynamicIndices.toSet(), Themes.order.toSet() - Themes.builtinIndices.toSet())
         for (i in Themes.builtinIndices) assertEquals(Themes.names[i], Themes.builtin(i)!!.name)
     }
 

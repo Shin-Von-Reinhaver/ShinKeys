@@ -321,8 +321,8 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     private fun applyAll() {
         val kv = keyboardView ?: return
         val r = root ?: return
-        theme = Themes.resolve(prefs)
-        r.background = BackgroundDrawable(theme.bg, Themes.loadBackground(this, prefs), prefs.bgDim)
+        theme = Themes.resolve(prefs, this)
+        r.background = BackgroundDrawable(theme.bg, Themes.loadBackground(this, prefs), prefs.bgDim, theme.bgEnd)
 
         kv.swipeEnabled = prefs.swipeTyping && !sensitive && fieldKind == FieldKind.NORMAL && layer == Layer.LETTERS
         ensureLoaded(prefs.lang)

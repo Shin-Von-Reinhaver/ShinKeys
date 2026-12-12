@@ -393,12 +393,14 @@ class SettingsActivity : Activity() {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         private val r = RectF()
         override fun onDraw(canvas: Canvas) {
-            val t = Themes.builtin(index) ?: Themes.resolve(prefs)
+            val t = Themes.forIndex(index, prefs, this@SettingsActivity)
             val d = resources.displayMetrics.density
             val selected = prefs.themeIndex == index
             r.set(2 * d, 2 * d, width - 2 * d, height - 2 * d)
             p.style = Paint.Style.FILL; p.color = t.bg
+            p.shader = t.bgEnd?.let { android.graphics.LinearGradient(0f, r.top, 0f, r.bottom, t.bg, it, android.graphics.Shader.TileMode.CLAMP) }
             canvas.drawRoundRect(r, 12 * d, 12 * d, p)
+            p.shader = null
             // tombol
             for (row in 0..1) for (c in 0..3) {
                 val x = r.left + 8 * d + c * ((r.width() - 16 * d) / 4f)
@@ -421,7 +423,7 @@ class SettingsActivity : Activity() {
     private fun themePicker() {
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dpi(12f), 0, dpi(8f)) }
         themeInfo = TextView(this).apply { textSize = 14f; setTextColor(pal.text2); setPadding(0, dpi(8f), 0, 0) }
-        val perRow = 5
+        val perRow = 4
         for (chunk in Themes.order.chunked(perRow)) {
             val line = LinearLayout(this).apply { setPadding(0, 0, 0, dpi(6f)) }
             for (i in chunk) {
