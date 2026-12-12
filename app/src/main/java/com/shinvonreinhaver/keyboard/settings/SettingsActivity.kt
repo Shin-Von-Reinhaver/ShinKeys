@@ -30,6 +30,7 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import com.shinvonreinhaver.keyboard.data.BlacklistStore
 import com.shinvonreinhaver.keyboard.data.ChangeBatcher
 import com.shinvonreinhaver.keyboard.data.ClipPolicy
 import com.shinvonreinhaver.keyboard.data.ClipboardStore
@@ -60,6 +61,12 @@ class SettingsActivity : Activity() {
     private lateinit var words: WordStore
     private lateinit var shortcuts: ShortcutStore
     private lateinit var clips: ClipboardStore
+    private lateinit var blacklist: BlacklistStore
+    private var page: String? = null
+    private lateinit var blacklistBox: LinearLayout
+    private lateinit var actionsBox: LinearLayout
+    private var statusTitle: TextView? = null
+    private var statusAction: (() -> Unit)? = null
     private lateinit var pal: SettingsPalette
     private lateinit var root: LinearLayout
     private lateinit var statusView: TextView
@@ -89,6 +96,8 @@ class SettingsActivity : Activity() {
         words = WordStore.of(this)
         shortcuts = ShortcutStore.of(this)
         clips = ClipboardStore(this)
+        blacklist = BlacklistStore.of(this)
+        page = intent?.getStringExtra("page")
         val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         pal = SettingsPalette.forNight(night)
 
@@ -97,7 +106,7 @@ class SettingsActivity : Activity() {
         val outer = LinearLayout(this).apply { gravity = Gravity.CENTER_HORIZONTAL }
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dpi(16f), dpi(20f), dpi(16f), dpi(40f))
+            setPadding(dpi(20f), dpi(8f), dpi(20f), dpi(40f))
         }
         val maxW = dpi(640f)
         outer.addView(root, LinearLayout.LayoutParams(maxW, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.CENTER_HORIZONTAL })
@@ -123,7 +132,7 @@ class SettingsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (::statusView.isInitialized) statusView.text = statusText()
+        refreshStatus()
         if (::emailBox.isInitialized) renderEmails()   // keyboard bisa menyimpan email baru selagi layar ini di belakang
         if (::shortcutBox.isInitialized) renderShortcuts()
         syncAll()                                       // jumlah kata dipelajari dan nilai lain bisa berubah selagi di belakang
@@ -135,6 +144,7 @@ class SettingsActivity : Activity() {
         syncing = true
         try { for (b in bound.toList()) b() } finally { syncing = false }
         if (::themeInfo.isInitialized) refreshThemeUi()
+        if (::actionsBox.isInitialized) renderActions()
         preview?.show(prefs)
     }
 
@@ -151,53 +161,92 @@ class SettingsActivity : Activity() {
 
     // ---------- komponen UI ----------
 
+    /** Judul kelompok: teks kecil berwarna aksen, seperti di SwiftKey/FUTO (tanpa kartu). */
     private fun section(title: String, desc: String? = null) {
-        card = null
         root.addView(TextView(this).apply {
             text = title
-            textSize = 13f
-            letterSpacing = 0.04f
+            textSize = 14f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(pal.accent)
-            setPadding(dpi(6f), dpi(24f), 0, dpi(if (desc == null) 8f else 2f))
-            isAllCaps = false
+            setPadding(0, dpi(22f), 0, dpi(if (desc == null) 6f else 2f))
         })
         if (desc != null) root.addView(TextView(this).apply {
             text = desc
             textSize = 13f
             setTextColor(pal.text2)
-            setPadding(dpi(6f), 0, dpi(6f), dpi(8f))
+            setPadding(0, 0, 0, dpi(6f))
         })
-        card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundedBg(pal.card, dpi(16f).toFloat())
-            setPadding(dpi(16f), dpi(4f), dpi(16f), dpi(4f))
-        }
-        root.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
-    /** Menambah baris ke kartu aktif; antar-baris diberi garis pemisah tipis. */
+    /** Menambah baris ke halaman. Baris datar tanpa garis pemisah, supaya terlihat ringkas. */
     private fun row(v: View) {
-        val c = card ?: return
-        if (c.childCount > 0) c.addView(View(this).apply { setBackgroundColor(pal.divider) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(1f)))
-        c.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
     private fun titleDesc(title: String, desc: String?): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        addView(TextView(this@SettingsActivity).apply { text = title; textSize = 16f; setTextColor(pal.text) })
+        addView(TextView(this@SettingsActivity).apply { text = title; textSize = 16f; setTypeface(typeface, Typeface.BOLD); setTextColor(pal.text) })
         if (desc != null) addView(TextView(this@SettingsActivity).apply {
             text = desc; textSize = 13f; setTextColor(pal.text2); setPadding(0, dpi(2f), 0, 0)
         })
     }
 
-    private fun text(t: String, size: Float = 14f, color: Int = pal.text2): TextView {
-        val v = TextView(this).apply { text = t; textSize = size; setTextColor(color); setPadding(0, dpi(12f), 0, dpi(12f)) }
+    private fun text(t: String, size: Float = 13f, color: Int = pal.text2): TextView {
+        val v = TextView(this).apply { text = t; textSize = size; setTextColor(color); setPadding(0, dpi(10f), 0, dpi(10f)) }
         row(v)
         return v
     }
 
+    /** Bar atas halaman: panah kembali dan judul. */
+    private fun appBar(title: String, back: Boolean = true) {
+        val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; minimumHeight = dpi(64f) }
+        if (back) bar.addView(TextView(this).apply {
+            text = "\u2190"
+            textSize = 24f
+            gravity = Gravity.CENTER
+            setTextColor(pal.text)
+            minimumWidth = dpi(48f)
+            minimumHeight = dpi(48f)
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Kembali"
+            setOnClickListener { finish() }
+        })
+        bar.addView(TextView(this).apply {
+            text = title
+            textSize = if (back) 20f else 28f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(pal.text)
+            if (!back) setPadding(0, dpi(8f), 0, 0)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (back) leftMargin = dpi(8f) })
+        row(bar)
+        this.title = title
+    }
+
+    /** Baris yang bisa diketuk (judul, keterangan): menuju halaman lain atau menjalankan aksi. */
+    private fun linkRow(title: String, desc: String?, danger: Boolean = false, onClick: () -> Unit): TextView {
+        val box = titleDesc(title, desc)
+        val titleView = box.getChildAt(0) as TextView
+        if (danger) titleView.setTextColor(pal.danger)
+        val line = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dpi(12f), 0, dpi(12f))
+            minimumHeight = dpi(56f)
+            isClickable = true
+            isFocusable = true
+            contentDescription = if (desc != null) "$title. $desc" else title
+            setOnClickListener { onClick() }
+        }
+        line.addView(box, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row(line)
+        return titleView
+    }
+
+    private fun open(p: String) {
+        startActivity(Intent(this, SettingsActivity::class.java).putExtra("page", p))
+    }
+
+    /** Tombol isi (aksi utama atau berbahaya). Dipakai hemat; sebagian besar aksi memakai [linkRow]. */
     private fun button(label: String, primary: Boolean = false, danger: Boolean = false, onClick: () -> Unit): TextView {
         val base = if (primary) pal.accent else withAlpha(pal.accent, 28)
         val fg = if (primary) pal.onAccent else if (danger) pal.danger else pal.accent
@@ -225,7 +274,8 @@ class SettingsActivity : Activity() {
         intArrayOf(pal.accent, withAlpha(pal.text2, 160))
     )
 
-    private fun switchRow(label: String, desc: String?, get: () -> Boolean, set: (Boolean) -> Unit) {
+    /** Baris saklar. [enabledIf] false = baris diredupkan dan tidak bisa diubah (mis. bergantung pada pengaturan lain). */
+    private fun switchRow(label: String, desc: String?, get: () -> Boolean, set: (Boolean) -> Unit, enabledIf: () -> Boolean = { true }) {
         val line = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dpi(12f), 0, dpi(12f))
@@ -241,11 +291,18 @@ class SettingsActivity : Activity() {
             contentDescription = label
             setOnCheckedChangeListener { _, v -> if (!syncing) set(v) }
         }
-        bound += { sw.isChecked = get() }
+        fun applyEnabled() {
+            val on = enabledIf()
+            line.alpha = if (on) 1f else 0.4f
+            sw.isEnabled = on
+            line.isClickable = on
+        }
+        bound += { sw.isChecked = get(); applyEnabled() }
         line.addView(titleDesc(label, desc), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dpi(12f) })
         line.addView(sw)
         line.isClickable = true
         line.setOnClickListener { sw.toggle() }
+        applyEnabled()
         row(line)
     }
 
@@ -400,133 +457,166 @@ class SettingsActivity : Activity() {
     }
 
     private fun build() {
-        root.addView(TextView(this).apply {
-            text = "ShinKey"
-            textSize = 28f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(pal.text)
-        })
-        root.addView(TextView(this).apply {
-            text = "Keyboard cepat, ringkas, dan privat."
-            textSize = 14f
-            setTextColor(pal.text2)
-            setPadding(0, dpi(2f), 0, 0)
-        })
-
-        section("Aktivasi", "Dua langkah agar ShinKey bisa dipakai di semua aplikasi.")
-        statusView = text(statusText(), 14f, pal.text)
-        button("1. Aktifkan keyboard", primary = true) { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
-        button("2. Pilih keyboard") {
-            (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
+        when (page) {
+            "typing" -> typingPage()
+            "predict" -> predictPage()
+            "layout" -> layoutPage()
+            "resize" -> resizePage()
+            "shape" -> shapePage()
+            "theme" -> themePage()
+            "colors" -> colorsPage()
+            "background" -> backgroundPage()
+            "actions" -> actionsPage()
+            "clipboard" -> clipboardPage()
+            "emoji" -> emojiPage()
+            "voice" -> voicePage()
+            "sound" -> soundPage()
+            "privacy" -> privacyPage()
+            "about" -> aboutPage()
+            "shortcuts" -> shortcutsPage()
+            "blacklist" -> blacklistPage()
+            "emails" -> emailsPage()
+            "test" -> testPage()
+            else -> hub()
         }
+    }
+
+    // ---------- halaman utama: daftar kategori ----------
+
+    private fun hub() {
+        appBar("ShinKey", back = false)
+        text("Keyboard cepat, ringkas, dan privat.")
+        val title = linkRow("Aktifkan ShinKey", "x") { statusAction?.invoke() }
+        statusTitle = title
+        statusView = (title.parent as LinearLayout).getChildAt(1) as TextView
+        refreshStatus()
+        val categories = listOf(
+            Triple("typing", "Mengetik", "Koreksi, huruf besar, spasi, input gerakan"),
+            Triple("predict", "Prediksi & saran", "Saran kata, kamus pribadi, pintasan teks"),
+            Triple("layout", "Tata letak & tombol", "Ukuran, susunan huruf, simbol, aksen"),
+            Triple("theme", "Tema", "Warna, foto latar, tampilan tombol"),
+            Triple("actions", "Toolbar & aksi", "Pilih tombol aksi dan atur urutannya"),
+            Triple("clipboard", "Papan klip", "Riwayat, penyimpanan, saran tempel"),
+            Triple("emoji", "Emoji", "Prediksi emoji dan tombol emoji"),
+            Triple("voice", "Input suara", "Pengetikan suara dan izin mikrofon"),
+            Triple("sound", "Suara & getar", "Getar dan suara ketukan"),
+            Triple("privacy", "Privasi & data", "Mode penyamaran, cadangan, hapus data"),
+            Triple("about", "Tentang", "Versi dan lisensi")
+        )
+        for ((id, t, d) in categories) linkRow(t, d) { open(id) }
+    }
+
+    private fun refreshStatus() {
+        val title = statusTitle ?: return
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        val enabled = imm.enabledInputMethodList.any { it.packageName == packageName }
+        val current = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD) ?: ""
+        when {
+            !enabled -> {
+                title.text = "Aktifkan ShinKey"
+                statusView.text = "Ketuk untuk menyalakan ShinKey di pengaturan perangkat"
+                statusAction = { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
+            }
+            current.startsWith(packageName) -> {
+                title.text = "ShinKey aktif"
+                statusView.text = "Ketuk untuk mencoba mengetik"
+                statusAction = { open("test") }
+            }
+            else -> {
+                title.text = "Pilih ShinKey sebagai keyboard"
+                statusView.text = "Ketuk untuk memilih ShinKey dari daftar keyboard"
+                statusAction = { (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker() }
+            }
+        }
+    }
+
+    private fun testPage() {
+        appBar("Coba mengetik")
+        text("Ketuk kolom di bawah. Perubahan pengaturan langsung terlihat di keyboard yang sedang tampil.")
         row(EditText(this).apply {
-            hint = "Kolom uji: ketik di sini setelah keyboard dipilih"
+            hint = "Ketik di sini"
             setTextColor(pal.text)
             setHintTextColor(pal.text2)
-            minimumHeight = dpi(48f)
+            minimumHeight = dpi(56f)
+            minLines = 3
+            gravity = Gravity.TOP
         })
+    }
 
-        section("Tema dan tampilan", "Pilih tema, atur warna sendiri, atau pakai foto latar.")
-        themePicker()
-        text("Warna Custom: ketik kode hex (contoh #14002E); keyboard langsung berubah begitu kodenya valid. Teks yang kontrasnya terlalu rendah dikoreksi otomatis agar tetap terbaca.", 13f)
-        colorField("Latar", prefs.customBg) { prefs.customBg = it }
-        colorField("Tombol", prefs.customKey) { prefs.customKey = it }
-        colorField("Teks", prefs.customText) { prefs.customText = it }
-        colorField("Aksen", prefs.customAccent) { prefs.customAccent = it }
-        button("Pilih foto latar") {
-            startActivityForResult(
-                Intent(Intent.ACTION_OPEN_DOCUMENT).apply { type = "image/*"; addCategory(Intent.CATEGORY_OPENABLE) },
-                reqImage
-            )
+    // ---------- Mengetik ----------
+
+    private fun typingPage() {
+        appBar("Mengetik")
+        switchRow("Koreksi otomatis", "Memperbaiki salah ketik kecil pada kata yang dikenali", { prefs.autoCorrect }, { prefs.autoCorrect = it })
+        switchRow("Batalkan koreksi otomatis pada backspace", "Backspace setelah koreksi otomatis mengembalikan teks asli", { prefs.undoAutocorrect }, { prefs.undoAutocorrect = it }) { prefs.autoCorrect }
+        switchRow("Sisipan prediksi cepat", "Mengetuk spasi menyisipkan prediksi kata berikutnya, meskipun belum memulai kata", { prefs.quickInsert }, { prefs.quickInsert = it }) { prefs.wordSuggest }
+        switchRow("Spasi setelah memilih saran", "Otomatis menambah spasi setelah saran dipilih", { prefs.spaceAfterSuggest }, { prefs.spaceAfterSuggest = it })
+        switchRow("Titik cepat", "Mengetuk spasi dua kali menyisipkan titik", { prefs.doubleSpace }, { prefs.doubleSpace = it })
+        switchRow("Huruf besar otomatis", "Otomatis huruf besar di awal kalimat", { prefs.autoCap }, { prefs.autoCap = it })
+        switchRow("Otomatis spasi", "Menyisipkan spasi setelah tanda baca saat Anda lanjut mengetik huruf", { prefs.autoSpacePunct }, { prefs.autoSpacePunct = it })
+        switchRow("Kontrol kursor", "Ketuk dan tahan spasi, lalu geser untuk menggerakkan kursor", { prefs.spaceCursor }, { prefs.spaceCursor = it })
+        switchRow("Hapus cepat", "Geser dari tombol hapus ke kiri untuk memilih dan menghapus teks", { prefs.swipeDelete }, { prefs.swipeDelete = it })
+        switchRow("Hapus teks tempel sekaligus", "Backspace tepat setelah menempel menghapus seluruh teks yang ditempel", { prefs.deletePasted }, { prefs.deletePasted = it })
+        section("Input gerakan")
+        switchRow("Input gerakan", "Geser jari melewati huruf untuk menulis satu kata. Nonaktif otomatis di kolom sandi, email, dan URL", { prefs.swipeTyping }, { prefs.swipeTyping = it })
+        switchRow("Tambahkan spasi setelah input gerakan", "Spasi otomatis setelah kata hasil gerakan", { prefs.swipeSpace }, { prefs.swipeSpace = it }) { prefs.swipeTyping }
+        switchRow("Tingkatkan sensitivitas", "Gerakan lebih mudah terdeteksi", { prefs.swipeSensitive }, { prefs.swipeSensitive = it }) { prefs.swipeTyping }
+        section("Ketepatan")
+        switchRow("Deteksi ketukan cerdas", "Memakai kamus untuk memilih huruf yang cocok saat ketukan jatuh di perbatasan dua tombol", { prefs.smartHit }, { prefs.smartHit = it })
+        switchRow("Sembunyikan saat keyboard fisik terhubung", "Keyboard layar tidak muncul bila keyboard fisik atau USB terpasang", { prefs.hideOnHwKeyboard }, { prefs.hideOnHwKeyboard = it })
+        section("Data")
+        linkRow("Hapus data pengetikan", "Anda akan kehilangan kata yang telah Anda ajarkan ke ShinKey", danger = true) {
+            confirm("Hapus semua kata yang dipelajari (Indonesia dan English)?") { words.clearAll(); toast("Data pengetikan dihapus") }
         }
-        button("Hapus foto latar", danger = true) {
-            Themes.bgFile(this).delete()
-            BackgroundCache.invalidate()
-            prefs.useBgImage = false
-            prefs.touchBackground()
+    }
+
+    // ---------- Prediksi & saran ----------
+
+    private fun predictPage() {
+        appBar("Prediksi & saran")
+        switchRow("Tampilkan saran koreksi", "Tampilkan kata yang disarankan ketika mengetik", { prefs.wordSuggest }, { prefs.wordSuggest = it })
+        switchRow("Saran hasil personalisasi", "Belajar dari kata yang Anda ketik untuk meningkatkan saran. Hanya disimpan di perangkat ini", { prefs.learnWords }, { prefs.learnWords = it })
+        segmentRow("Jumlah saran di bar", listOf("2 alternatif", "3 alternatif"), { prefs.suggestCount - 2 }, { prefs.suggestCount = it + 2 })
+        section("Kamus pribadi")
+        val dictId = linkRow("Kata Indonesia", "") { dictionaryDialog("id", "Kata Indonesia") }
+        val dictEn = linkRow("Kata English", "") { dictionaryDialog("en", "Kata English") }
+        bound += {
+            ((dictId.parent as LinearLayout).getChildAt(1) as? TextView)?.text = "${words.count("id")} kata dipelajari"
+            ((dictEn.parent as LinearLayout).getChildAt(1) as? TextView)?.text = "${words.count("en")} kata dipelajari"
         }
-        seekRow("Gelapkan foto latar", 0, 90, "%", { prefs.bgDim }, { prefs.bgDim = it })
-        seekRow("Kepekatan tombol", 10, 100, "%", { prefs.keyAlpha }, { prefs.keyAlpha = it })
+        linkRow("Pintasan teks", "Ketik pintasan lalu spasi, diganti teks yang lebih panjang") { open("shortcuts") }
+        linkRow("Daftar kata terlarang", "Kata yang tidak pernah disarankan atau dipakai untuk koreksi") { open("blacklist") }
+        section("Email")
+        switchRow("Saran email", "Ketik beberapa huruf awal, akun lengkap muncul di bar saran. Tidak pernah dipelajari dari kolom sandi", { prefs.emailSuggest }, { prefs.emailSuggest = it })
+        switchRow("Simpan otomatis email yang diketik", null, { prefs.emailLearn }, { prefs.emailLearn = it }) { prefs.emailSuggest }
+        switchRow("Saran email di semua kolom teks", "Jika mati, saran email hanya muncul di kolom email", { prefs.emailEverywhere }, { prefs.emailEverywhere = it }) { prefs.emailSuggest }
+        linkRow("Email tersimpan", "Tambah atau hapus akun email untuk saran") { open("emails") }
+    }
 
-        section("Tata letak")
-        switchRow("Keyboard terpisah (split)", "Bagi keyboard menjadi kiri dan kanan agar nyaman dengan dua ibu jari.", { prefs.splitMode }, { prefs.splitMode = it })
-        switchRow("Split otomatis di layar lebar", "Aktifkan split sendiri di tablet atau layar lebar.", { prefs.autoSplit }, { prefs.autoSplit = it })
-        seekRow("Lebar celah split", 4, 30, "%", { prefs.splitGap }, { prefs.splitGap = it })
-        switchRow("Simbol kecil di tombol", "Tahan tombol untuk mengetik simbol atau angka kecil di pojok kanan atas.", { prefs.hints }, { prefs.hints = it })
-        switchRow("Baris angka di atas", null, { prefs.numberRow }, { prefs.numberRow = it })
-        segmentRow("Susunan huruf", LetterArrangement.names, { prefs.letterLayout }, { prefs.letterLayout = it })
-        text("Di layar pendek atau mode landscape, tinggi tombol dikecilkan otomatis agar kolom teks tetap terlihat.", 13f)
-
-        section("Ukuran dan bentuk", "Semua perubahan langsung terlihat di pratinjau ini dan di keyboard yang sedang aktif. Di keyboard, tombol Ubah ukuran pada toolbar juga bisa dipakai.")
-        val pv = KeyboardPreviewView(this)
-        preview = pv
-        val holder = LinearLayout(this).apply { setPadding(0, dpi(10f), 0, dpi(6f)) }
-        holder.addView(pv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        row(holder)
-        subheading("Ukuran")
-        seekRow("Tinggi tombol", KeyboardMetrics.KEY_HEIGHT_MIN, KeyboardMetrics.KEY_HEIGHT_MAX, "dp", { prefs.keyHeight }, { prefs.keyHeight = it })
-        seekRow("Lebar keyboard", KeyboardMetrics.WIDTH_MIN, KeyboardMetrics.WIDTH_MAX, "%", { prefs.kbWidthPct }, { prefs.kbWidthPct = it })
-        segmentRow("Posisi keyboard (untuk satu tangan)", listOf("Kiri", "Tengah", "Kanan"), { prefs.kbAlign }, { prefs.kbAlign = it })
-        seekRow("Jarak dari bawah layar", 0, 48, "dp", { prefs.bottomOffset }, { prefs.bottomOffset = it })
-        seekRow("Ukuran huruf tombol", 70, 140, "%", { prefs.fontScale }, { prefs.fontScale = it })
-        button("Setel ulang ukuran") { prefs.resetSize() }
-        subheading("Bentuk")
-        segmentRow("Bentuk tombol", listOf("Kotak", "Membulat", "Kapsul"), { KeyboardMetrics.cornerPreset(prefs.keyCorner) },
-            { prefs.keyCorner = KeyboardMetrics.cornerOfPreset(it) })
-        seekRow("Kelengkungan sudut", 0, 100, "%", { prefs.keyCorner }, { prefs.keyCorner = it })
-        seekRow("Jarak antartombol (mendatar)", 0, 14, "dp", { prefs.keyGapH }, { prefs.keyGapH = it })
-        seekRow("Jarak antartombol (menurun)", 0, 16, "dp", { prefs.keyGapV }, { prefs.keyGapV = it })
-        switchRow("Bayangan di bawah tombol", "Beri kesan tombol timbul.", { prefs.keyLip }, { prefs.keyLip = it })
-        switchRow("Pratinjau tombol saat ditekan", "Huruf tampil besar di atas jari, dan simbol saat tombol ditahan.", { prefs.keyPopup }, { prefs.keyPopup = it })
-        button("Setel ulang bentuk") { prefs.resetShape() }
-
-        section("Mengetik")
-        switchRow("Getar saat mengetik", null, { prefs.vibrate }, { prefs.vibrate = it })
-        seekRow("Kekuatan getar", 0, 40, " ms", { prefs.vibrateMs }, { prefs.vibrateMs = it }, minLabel = "Ikuti sistem")
-        switchRow("Suara saat mengetik", "Memakai bunyi ketukan bawaan Android dan mengikuti pengaturan Suara sentuh di sistem.", { prefs.keySound }, { prefs.keySound = it })
-        seekRow("Volume suara ketukan", 10, 100, "%", { prefs.keyVolume }, { prefs.keyVolume = it })
-        switchRow("Huruf kapital otomatis", "Awal kalimat diketik dengan huruf besar.", { prefs.autoCap }, { prefs.autoCap = it })
-        switchRow("Spasi dua kali menjadi titik", null, { prefs.doubleSpace }, { prefs.doubleSpace = it })
-        seekRow("Lama tekan untuk simbol", 200, 700, "ms", { prefs.longPressMs }, { prefs.longPressMs = it })
-        switchRow("Ketik dengan geser (swipe)", "Geser jari melewati huruf untuk menulis satu kata. Lintasan tidak disimpan. Nonaktif otomatis di kolom sandi, email, dan URL.", { prefs.swipeTyping }, { prefs.swipeTyping = it })
-
-        section("Toolbar", "Pilih ikon yang tampil di atas keyboard. Item Pengaturan selalu ada. Bila tidak muat, toolbar bisa digeser.")
-        for (def in ToolbarItems.all) {
-            if (!def.removable) continue
-            switchRow(def.label, null,
-                { ToolbarItems.isVisible(prefs.toolbarHidden, def.id) },
-                { prefs.toolbarHidden = ToolbarItems.setVisible(prefs.toolbarHidden, def.id, it) })
-        }
-
-        section("Saran dan koreksi")
-        switchRow("Tampilkan saran kata", "Bar saran menawarkan kata dan prediksi kata berikutnya.", { prefs.wordSuggest }, { prefs.wordSuggest = it })
-        switchRow("Pelajari kata yang kamu ketik", "Kata baru disimpan hanya di perangkat ini, tidak pernah dikirim ke mana pun.", { prefs.learnWords }, { prefs.learnWords = it })
-        switchRow("Koreksi otomatis", "Hanya memperbaiki salah ketik kecil pada kata yang dikenali. Tekan Hapus tepat setelahnya untuk membatalkan.", { prefs.autoCorrect }, { prefs.autoCorrect = it })
-
-        section("Kamus pribadi", "Kata yang kamu ajarkan ke keyboard. Disimpan hanya di perangkat ini.")
-        val dictInfo = text("", 14f, pal.text)
-        bound += { dictInfo.text = "Kata Indonesia: ${words.count("id")}   |   Kata English: ${words.count("en")}" }
-        button("Kelola kata Indonesia") { dictionaryDialog("id", "Kata Indonesia") }
-        button("Kelola kata English") { dictionaryDialog("en", "Kata English") }
-        button("Hapus semua kata yang dipelajari", danger = true) {
-            confirm("Hapus semua kata yang dipelajari (Indonesia dan English)?") { words.clearAll(); syncAll() }
-        }
-
-        section("Pintasan teks", "Ketik pintasan lalu spasi, otomatis diganti teks yang lebih panjang. Tekan Hapus tepat setelahnya untuk membatalkan.")
+    private fun shortcutsPage() {
+        appBar("Pintasan teks")
+        text("Ketik pintasan lalu spasi, otomatis diganti teks yang lebih panjang. Tekan Hapus tepat setelahnya untuk membatalkan.")
         shortcutBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         row(shortcutBox)
-        button("Tambah pintasan") { addShortcutDialog() }
+        linkRow("Tambah pintasan", null) { addShortcutDialog() }
         renderShortcuts()
+    }
 
-        section("Clipboard dan email")
-        switchRow("Riwayat clipboard", "Simpan teks yang kamu salin di perangkat agar bisa ditempel lagi.", { prefs.clipboardOn }, { prefs.clipboardOn = it })
-        switchRow("Saran email", "Ketik beberapa huruf awal, akun lengkap muncul di bar saran. Tidak pernah dipelajari dari kolom sandi.", { prefs.emailSuggest }, { prefs.emailSuggest = it })
-        switchRow("Simpan otomatis email yang diketik", null, { prefs.emailLearn }, { prefs.emailLearn = it })
-        switchRow("Saran email di semua kolom teks", "Jika mati, saran email hanya muncul di kolom email.", { prefs.emailEverywhere }, { prefs.emailEverywhere = it })
+    private fun blacklistPage() {
+        appBar("Daftar kata terlarang")
+        text("Kata di daftar ini tidak akan disarankan, tidak dipakai untuk koreksi otomatis, dan tidak muncul dari input gerakan.")
+        blacklistBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        row(blacklistBox)
+        linkRow("Tambah kata", null) { addBlacklistDialog() }
+        renderBlacklist()
+    }
+
+    private fun emailsPage() {
+        appBar("Email tersimpan")
         emailBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         row(emailBox)
-        button("Tambah email manual") { addEmailDialog() }
-        button("Tambah dari akun di perangkat") {
+        linkRow("Tambah email manual", null) { addEmailDialog() }
+        linkRow("Tambah dari akun di perangkat", null) {
             @Suppress("DEPRECATION")
             val i = AccountManager.newChooseAccountIntent(null, null, arrayOf("com.google"), false, null, null, null, null)
             try { startActivityForResult(i, reqAccount) } catch (_: Exception) {
@@ -534,35 +624,273 @@ class SettingsActivity : Activity() {
             }
         }
         renderEmails()
+    }
 
-        section("Privasi dan data")
-        switchRow("Mode penyamaran", "Selama aktif, keyboard tidak mempelajari kata, tidak menyimpan email, dan tidak mencatat clipboard. Bisa juga dinyalakan dari ikon topi di toolbar keyboard.", { prefs.incognito }, { prefs.incognito = it })
-        segmentRow("Hapus otomatis riwayat clipboard setelah", ClipPolicy.retentionLabels, { ClipPolicy.optionIndex(prefs.clipRetention) }, { prefs.clipRetention = ClipPolicy.retentionOptions[it] })
-        text("Item clipboard yang disematkan tidak pernah dihapus otomatis.", 13f)
-        button("Hapus riwayat clipboard sekarang", danger = true) {
-            confirm("Hapus riwayat clipboard (kecuali yang disematkan)?") {
+    // ---------- Tata letak & tombol ----------
+
+    private fun layoutPage() {
+        appBar("Tata letak & tombol")
+        linkRow("Ubah ukuran", "Anda dapat mengubah ukuran keyboard, membuatnya satu tangan, atau terpisah") { open("resize") }
+        linkRow("Bentuk tombol", "Sudut, jarak antartombol, dan bayangan") { open("shape") }
+        switchRow("Baris angka", "Selalu tampilkan baris angka di bagian atas keyboard Anda", { prefs.numberRow }, { prefs.numberRow = it })
+        switchRow("Tombol panah", "Menampilkan baris tombol panah di bawah keyboard", { prefs.arrowKeys }, { prefs.arrowKeys = it })
+        switchRow("Tata letak diperluas", "Menampilkan tombol panah kiri dan kanan di samping spasi", { prefs.extendedLayout }, { prefs.extendedLayout = it })
+        switchRow("Tombol emoji khusus", "Tampilkan tombol emoji di baris bawah keyboard", { prefs.emojiKey }, { prefs.emojiKey = it })
+        segmentRow("Susunan huruf", LetterArrangement.names, { prefs.letterLayout }, { prefs.letterLayout = it })
+        switchRow("Simbol tekan lama", "Selalu tampilkan simbol tekan lama pada keyboard", { prefs.hints }, { prefs.hints = it })
+        switchRow("Karakter beraksen", "Tekan lama untuk melihat semua aksen yang tersedia", { prefs.accents }, { prefs.accents = it })
+        switchRow("Titik cepat pada tombol titik", "Tekan lama titik atau koma untuk tanda baca lain", { prefs.quickPeriod }, { prefs.quickPeriod = it })
+        switchRow("Pop-up tombol", "Menampilkan pop-up ketika mengetuk tombol di keyboard", { prefs.keyPopup }, { prefs.keyPopup = it })
+        switchRow("Teks tombol besar", "Tampilkan teks yang lebih besar pada tombol keyboard", { prefs.bigText }, { prefs.bigText = it })
+        switchRow("Tampilkan toolbar aksi", "Baris ikon aksi di atas keyboard. Bisa juga disembunyikan dengan panah di bar saran", { prefs.showToolbar }, { prefs.showToolbar = it })
+        switchRow("Tampilkan bar saran", "Bar yang berisi saran kata. Disarankan tetap diaktifkan", { prefs.showSuggestBar }, { prefs.showSuggestBar = it })
+        seekRow("Durasi penekanan lama", 150, 800, " md", { prefs.longPressMs }, { prefs.longPressMs = it })
+        section("Keyboard terpisah")
+        switchRow("Keyboard terpisah", "Bagi keyboard menjadi kiri dan kanan agar nyaman dengan dua ibu jari", { prefs.splitMode }, { prefs.splitMode = it })
+        switchRow("Split otomatis di layar lebar", "Aktifkan sendiri di tablet atau layar lebar", { prefs.autoSplit }, { prefs.autoSplit = it })
+        seekRow("Lebar celah", 4, 30, "%", { prefs.splitGap }, { prefs.splitGap = it })
+    }
+
+    private fun addPreview() {
+        val pv = KeyboardPreviewView(this)
+        preview = pv
+        val holder = LinearLayout(this).apply { setPadding(0, dpi(10f), 0, dpi(6f)) }
+        holder.addView(pv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        row(holder)
+    }
+
+    private fun resizePage() {
+        appBar("Ubah ukuran")
+        text("Perubahan langsung terlihat di pratinjau ini dan di keyboard yang sedang aktif. Tombol Ubah ukuran di toolbar juga bisa dipakai.")
+        addPreview()
+        segmentRow("Mode", listOf("Normal", "Satu tangan kiri", "Satu tangan kanan"), {
+            when {
+                prefs.kbWidthPct >= 100 -> 0
+                prefs.kbAlign == 0 -> 1
+                prefs.kbAlign == 2 -> 2
+                else -> -1
+            }
+        }, {
+            when (it) {
+                0 -> { prefs.kbWidthPct = 100; prefs.kbAlign = 1 }
+                1 -> { prefs.kbWidthPct = 75; prefs.kbAlign = 0 }
+                else -> { prefs.kbWidthPct = 75; prefs.kbAlign = 2 }
+            }
+        })
+        seekRow("Tinggi tombol", KeyboardMetrics.KEY_HEIGHT_MIN, KeyboardMetrics.KEY_HEIGHT_MAX, "dp", { prefs.keyHeight }, { prefs.keyHeight = it })
+        seekRow("Lebar keyboard", KeyboardMetrics.WIDTH_MIN, KeyboardMetrics.WIDTH_MAX, "%", { prefs.kbWidthPct }, { prefs.kbWidthPct = it })
+        segmentRow("Posisi keyboard", listOf("Kiri", "Tengah", "Kanan"), { prefs.kbAlign }, { prefs.kbAlign = it })
+        seekRow("Jarak dari bawah layar", 0, 48, "dp", { prefs.bottomOffset }, { prefs.bottomOffset = it })
+        seekRow("Ukuran huruf tombol", 70, 140, "%", { prefs.fontScale }, { prefs.fontScale = it })
+        text("Di layar pendek atau mode landscape, tinggi tombol dikecilkan otomatis agar kolom teks tetap terlihat.")
+        linkRow("Setel ulang ukuran", null, danger = true) { prefs.resetSize() }
+    }
+
+    private fun shapePage() {
+        appBar("Bentuk tombol")
+        addPreview()
+        segmentRow("Bentuk", listOf("Kotak", "Membulat", "Kapsul"), { KeyboardMetrics.cornerPreset(prefs.keyCorner) }, { prefs.keyCorner = KeyboardMetrics.cornerOfPreset(it) })
+        seekRow("Kelengkungan sudut", 0, 100, "%", { prefs.keyCorner }, { prefs.keyCorner = it })
+        seekRow("Jarak antartombol (mendatar)", 0, 14, "dp", { prefs.keyGapH }, { prefs.keyGapH = it })
+        seekRow("Jarak antartombol (menurun)", 0, 16, "dp", { prefs.keyGapV }, { prefs.keyGapV = it })
+        switchRow("Bayangan di bawah tombol", "Beri kesan tombol timbul", { prefs.keyLip }, { prefs.keyLip = it })
+        linkRow("Setel ulang bentuk", null, danger = true) { prefs.resetShape() }
+    }
+
+    // ---------- Tema ----------
+
+    private fun themePage() {
+        appBar("Tema")
+        themePicker()
+        seekRow("Kepekatan tombol", 10, 100, "%", { prefs.keyAlpha }, { prefs.keyAlpha = it })
+        linkRow("Warna kustom", "Atur warna latar, tombol, teks, dan aksen sendiri") { open("colors") }
+        linkRow("Foto latar", "Pakai fotomu sebagai latar keyboard") { open("background") }
+    }
+
+    private fun colorsPage() {
+        appBar("Warna kustom")
+        text("Ketik kode hex (contoh #14002E). Keyboard langsung berubah begitu kodenya valid. Teks yang kontrasnya terlalu rendah dikoreksi otomatis agar tetap terbaca.")
+        colorField("Latar", prefs.customBg) { prefs.customBg = it }
+        colorField("Tombol", prefs.customKey) { prefs.customKey = it }
+        colorField("Teks", prefs.customText) { prefs.customText = it }
+        colorField("Aksen", prefs.customAccent) { prefs.customAccent = it }
+    }
+
+    private fun backgroundPage() {
+        appBar("Foto latar")
+        linkRow("Pilih foto latar", "Foto dipakai sebagai latar keyboard") {
+            startActivityForResult(
+                Intent(Intent.ACTION_OPEN_DOCUMENT).apply { type = "image/*"; addCategory(Intent.CATEGORY_OPENABLE) },
+                reqImage
+            )
+        }
+        seekRow("Gelapkan foto latar", 0, 90, "%", { prefs.bgDim }, { prefs.bgDim = it })
+        linkRow("Hapus foto latar", null, danger = true) {
+            Themes.bgFile(this).delete()
+            BackgroundCache.invalidate()
+            prefs.useBgImage = false
+            prefs.touchBackground()
+        }
+    }
+
+    // ---------- Toolbar & aksi ----------
+
+    private fun actionsPage() {
+        appBar("Toolbar & aksi")
+        text("Pilih aksi yang tampil di toolbar dan atur urutannya. Semua aksi, termasuk yang disembunyikan, tetap ada di tombol titik tiga paling kiri.")
+        actionsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        row(actionsBox)
+        linkRow("Setel ulang toolbar", "Kembalikan urutan dan pilihan aksi ke bawaan", danger = true) {
+            prefs.toolbarOrder = ""
+            prefs.toolbarHidden = ToolbarItems.DEFAULT_HIDDEN
+        }
+        renderActions()
+    }
+
+    private fun renderActions() {
+        actionsBox.removeAllViews()
+        val ordered = ToolbarItems.ordered(prefs.toolbarOrder)
+        ordered.forEachIndexed { idx, def ->
+            val line = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; minimumHeight = dpi(52f) }
+            line.addView(TextView(this).apply { text = def.label; textSize = 16f; setTextColor(pal.text) },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            fun arrow(symbol: String, desc: String, enabled: Boolean, delta: Int) {
+                line.addView(TextView(this).apply {
+                    text = symbol
+                    textSize = 16f
+                    gravity = Gravity.CENTER
+                    setTextColor(if (enabled) pal.accent else withAlpha(pal.text2, 90))
+                    minimumWidth = dpi(44f)
+                    minimumHeight = dpi(44f)
+                    isClickable = enabled
+                    isFocusable = enabled
+                    contentDescription = "$desc ${def.label}"
+                    setOnClickListener { prefs.toolbarOrder = ToolbarItems.move(prefs.toolbarOrder, def.id, delta) }
+                })
+            }
+            arrow("\u25B2", "Naikkan", idx > 0, -1)
+            arrow("\u25BC", "Turunkan", idx < ordered.size - 1, 1)
+            if (def.removable) {
+                line.addView(Switch(this).apply {
+                    isChecked = ToolbarItems.isVisible(prefs.toolbarHidden, def.id)
+                    thumbTintList = tint()
+                    trackTintList = ColorStateList(
+                        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                        intArrayOf(withAlpha(pal.accent, 110), withAlpha(pal.text2, 70))
+                    )
+                    contentDescription = "Tampilkan ${def.label} di toolbar"
+                    setOnCheckedChangeListener { _, v -> if (!syncing) prefs.toolbarHidden = ToolbarItems.setVisible(prefs.toolbarHidden, def.id, v) }
+                })
+            } else {
+                line.addView(View(this), LinearLayout.LayoutParams(dpi(52f), 1))      // sejajar dengan baris lain
+            }
+            actionsBox.addView(line)
+        }
+    }
+
+    // ---------- Papan klip ----------
+
+    private fun clipboardPage() {
+        appBar("Papan klip")
+        switchRow("Riwayat papan klip", "Simpan teks yang Anda salin di perangkat agar bisa ditempel lagi", { prefs.clipboardOn }, { prefs.clipboardOn = it })
+        switchRow("Tampilkan teks yang baru disalin di bar saran", "Muncul sebagai saran Tempel selama 2 menit", { prefs.clipSuggest }, { prefs.clipSuggest = it }) { prefs.clipboardOn }
+        seekRow("Jumlah klip tanpa sematan yang disimpan", 5, 100, "", { prefs.clipMax }, { prefs.clipMax = it })
+        seekRow("Jam menyimpan klip tanpa sematan", 0, 168, " jam", { prefs.clipRetention / 60 }, { prefs.clipRetention = it * 60 }, minLabel = "Selamanya")
+        switchRow("Simpan klip sensitif", "Bila aktif, item dari pengelola sandi dan sejenisnya ikut disimpan", { prefs.clipSensitive }, { prefs.clipSensitive = it })
+        switchRow("Pertahankan klip yang disematkan di atas", null, { prefs.clipPinnedTop }, { prefs.clipPinnedTop = it })
+        text("Item yang disematkan tidak pernah dihapus otomatis.")
+        linkRow("Hapus riwayat papan klip", "Item yang disematkan tetap disimpan", danger = true) {
+            confirm("Hapus riwayat papan klip (kecuali yang disematkan)?") {
                 clips.clearUnpinned()
-                Toast.makeText(this, "Riwayat clipboard dihapus", Toast.LENGTH_SHORT).show()
+                toast("Riwayat papan klip dihapus")
             }
         }
+    }
 
-        section("Cadangan dan setel ulang", "Cadangan hanya berisi pengaturan. Kata yang dipelajari, clipboard, email, dan foto latar tidak ikut.")
-        button("Ekspor pengaturan ke berkas") { exportSettings() }
-        button("Impor pengaturan dari berkas") { importSettings() }
-        button("Setel ulang semua pengaturan", danger = true) {
-            confirm("Kembalikan semua pengaturan ke bawaan? Kata yang dipelajari tidak terhapus.") { prefs.resetAll() }
+    // ---------- Emoji, suara, getar ----------
+
+    private fun emojiPage() {
+        appBar("Emoji")
+        switchRow("Prediksi emoji", "Emoji akan disarankan pada bilah prediksi", { prefs.emojiSuggest }, { prefs.emojiSuggest = it })
+        switchRow("Tombol emoji khusus", "Tampilkan tombol emoji khusus di keyboard", { prefs.emojiKey }, { prefs.emojiKey = it })
+    }
+
+    private fun voicePage() {
+        appBar("Input suara")
+        switchRow("Pengetikan suara", "Tampilkan tombol mikrofon di bar saran", { prefs.voiceInput }, { prefs.voiceInput = it })
+        switchRow("Utamakan pengenalan offline", "Meminta model suara di perangkat bila tersedia", { prefs.voiceOffline }, { prefs.voiceOffline = it }) { prefs.voiceInput }
+        linkRow("Izin mikrofon", "Minta izin agar pengetikan suara bisa dipakai") {
+            startActivity(Intent(this, com.shinvonreinhaver.keyboard.ime.VoicePermissionActivity::class.java))
         }
-        button("Hapus semua data pribadi", danger = true) {
-            confirm("Hapus kata yang dipelajari, pintasan teks, riwayat clipboard, dan email tersimpan? Pengaturan tidak berubah.") {
-                words.clearAll(); shortcuts.clear(); clips.clearAll(); emails.clear()
-                renderEmails(); renderShortcuts(); syncAll()
-                Toast.makeText(this, "Data pribadi dihapus", Toast.LENGTH_SHORT).show()
+        text("Pengenalan suara dikerjakan oleh layanan pengenal suara bawaan perangkat (mis. dari Google). ShinKey tidak menyimpan atau mengirim audio sendiri. Bila perangkat tidak punya layanan itu, tombol mikrofon akan memberi tahu.")
+    }
+
+    private fun soundPage() {
+        appBar("Suara & getar")
+        switchRow("Getar jika tombol ditekan", null, { prefs.vibrate }, { prefs.vibrate = it })
+        seekRow("Kekuatan getar", 0, 40, " ms", { prefs.vibrateMs }, { prefs.vibrateMs = it }, minLabel = "Ikuti sistem")
+        switchRow("Berbunyi jika tombol ditekan", "Memakai bunyi ketukan bawaan Android dan mengikuti pengaturan Suara sentuh di sistem", { prefs.keySound }, { prefs.keySound = it })
+        seekRow("Volume suara ketukan", 10, 100, "%", { prefs.keyVolume }, { prefs.keyVolume = it })
+    }
+
+    // ---------- Privasi & data, tentang ----------
+
+    private fun privacyPage() {
+        appBar("Privasi & data")
+        switchRow("Mode penyamaran", "Selama aktif, keyboard tidak mempelajari kata, tidak menyimpan email, dan tidak mencatat papan klip. Bisa juga dinyalakan dari ikon topi di toolbar", { prefs.incognito }, { prefs.incognito = it })
+        section("Cadangan dan setel ulang", "Cadangan hanya berisi pengaturan. Kata yang dipelajari, papan klip, email, dan foto latar tidak ikut.")
+        linkRow("Ekspor pengaturan ke berkas", null) { exportSettings() }
+        linkRow("Impor pengaturan dari berkas", null) { importSettings() }
+        linkRow("Setel ulang semua pengaturan", "Kata yang dipelajari tidak terhapus", danger = true) {
+            confirm("Kembalikan semua pengaturan ke bawaan?") { prefs.resetAll() }
+        }
+        linkRow("Hapus semua data pribadi", "Kata yang dipelajari, pintasan, kata terlarang, papan klip, dan email tersimpan", danger = true) {
+            confirm("Hapus kata yang dipelajari, pintasan teks, daftar kata terlarang, riwayat papan klip, dan email tersimpan? Pengaturan tidak berubah.") {
+                words.clearAll(); shortcuts.clear(); blacklist.clear(); clips.clearAll(); emails.clear()
+                toast("Data pribadi dihapus")
             }
         }
+    }
 
-        section("Tentang")
-        text("Semua data (kata yang dipelajari, clipboard, email, pintasan) hanya disimpan di perangkat ini dan tidak ikut pencadangan otomatis. ShinKey tidak memakai telemetri dan tidak mengirim ketikan ke server. Terjemahan berjalan di perangkat; internet hanya dipakai sekali untuk mengunduh model bahasa.", 13f)
-        text("Versi 0.5.0. Sumber dan lisensi kamus: DATA_LICENSES.md di repository.", 13f)
+    private fun aboutPage() {
+        appBar("Tentang")
+        text("Semua data (kata yang dipelajari, papan klip, email, pintasan) hanya disimpan di perangkat ini dan tidak ikut pencadangan otomatis. ShinKey tidak memakai telemetri dan tidak mengirim ketikan ke server. Terjemahan berjalan di perangkat; internet hanya dipakai sekali untuk mengunduh model bahasa.", 14f)
+        text("Versi 0.6.0. Sumber dan lisensi kamus: DATA_LICENSES.md di repository.", 14f)
+    }
+
+    private fun renderBlacklist() {
+        blacklistBox.removeAllViews()
+        val list = blacklist.list(limit = 500)
+        if (list.isEmpty()) {
+            blacklistBox.addView(TextView(this).apply { text = "Belum ada kata terlarang."; textSize = 13f; setTextColor(pal.text2); setPadding(0, dpi(12f), 0, dpi(12f)) })
+            return
+        }
+        for (w in list) {
+            val line = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; minimumHeight = dpi(48f) }
+            line.addView(TextView(this).apply { text = w; textSize = 16f; setTextColor(pal.text) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            line.addView(TextView(this).apply {
+                text = "Hapus"; textSize = 14f; setTextColor(pal.danger); gravity = Gravity.CENTER
+                setTypeface(typeface, Typeface.BOLD)
+                minimumHeight = dpi(44f); minimumWidth = dpi(56f)
+                isClickable = true
+                contentDescription = "Hapus $w dari daftar terlarang"
+                setOnClickListener { blacklist.remove(w); renderBlacklist() }
+            })
+            blacklistBox.addView(line)
+        }
+    }
+
+    private fun addBlacklistDialog() {
+        val input = EditText(this).apply { hint = "Kata"; setSingleLine() }
+        AlertDialog.Builder(this)
+            .setTitle("Tambah kata terlarang")
+            .setView(input)
+            .setPositiveButton("Simpan") { _, _ ->
+                if (blacklist.add(input.text.toString())) renderBlacklist()
+                else toast("Kata tidak valid: hanya huruf, apostrof, atau tanda hubung (2-40 karakter)")
+            }
+            .setNegativeButton("Batal", null)
+            .show()
     }
 
     // ---------- dialog dan berkas ----------
