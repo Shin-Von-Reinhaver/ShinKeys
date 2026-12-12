@@ -21,18 +21,27 @@ data class KbTheme(
     val keySpecial: Int,
     val text: Int,
     val hint: Int,
-    val accent: Int
+    val accent: Int,
+    /** Warna bawah bila latar berupa gradien vertikal (null = latar polos). */
+    val bgEnd: Int? = null
 )
 
 object Themes {
     // Indeks tersimpan di pengaturan: 0..3 bawaan awal, 4 = Custom, 5.. tema tambahan (indeks lama tidak berubah)
-    val names = listOf("Gelap", "Terang", "Ungu Malam", "AMOLED", "Custom", "Kontras Tinggi", "Biru Laut", "Hijau Hutan", "Mawar")
+    val names = listOf(
+        "Gelap", "Terang", "Ungu Malam", "AMOLED", "Custom", "Kontras Tinggi", "Biru Laut", "Hijau Hutan", "Mawar",
+        "Dinamis Otomatis", "Dinamis Gelap", "Dinamis Terang", "Material Gelap", "Material Terang", "Bunga Matahari",
+        "Salju", "Abu Baja", "Zamrud", "Gulali", "Laut Dalam Terang", "Laut Dalam Gelap", "Gradien", "Konstruksi", "Mocha"
+    )
 
     /** Urutan tampil di pemilih tema (Custom paling akhir). */
-    val order = listOf(0, 1, 2, 3, 5, 6, 7, 8, 4)
+    val order = listOf(0, 1, 9, 10, 11, 12, 13, 3, 2, 14, 15, 16, 17, 18, 19, 20, 21, 22, 5, 23, 6, 7, 8, 4)
 
-    /** Semua indeks tema bawaan (tanpa Custom). */
-    val builtinIndices = listOf(0, 1, 2, 3, 5, 6, 7, 8)
+    /** Tema yang warnanya diambil dari sistem (Android 12+); di Android lama jatuh ke Gelap/Terang. */
+    val dynamicIndices = listOf(9, 10, 11)
+
+    /** Semua indeks tema bawaan murni (tanpa Custom dan tanpa tema dinamis). */
+    val builtinIndices = listOf(0, 1, 2, 3, 5, 6, 7, 8, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23)
 
     // ---- matematika warna murni (tanpa kelas Android, supaya bisa dites di JVM) ----
     fun red(c: Int) = (c shr 16) and 0xFF
@@ -98,19 +107,105 @@ object Themes {
             0xFFEAF7EE.toInt(), 0xFFA8C9B2.toInt(), 0xFF6FCF97.toInt())
         8 -> KbTheme(names[8], 0xFFF4DDE3.toInt(), 0xFFFFFFFF.toInt(), 0xFFE3B7C4.toInt(),
             0xFF3A1020.toInt(), 0xFF6B3A4A.toInt(), 0xFFC2185B.toInt())
+        12 -> KbTheme(names[12], 0xFF1F2A2E.toInt(), 0xFF33444A.toInt(), 0xFF40555C.toInt(),
+            0xFFEAF2F4.toInt(), 0xFFA9C0C6.toInt(), 0xFF80CBC4.toInt())
+        13 -> KbTheme(names[13], 0xFFE3EAEC.toInt(), 0xFFFFFFFF.toInt(), 0xFFC9D6DA.toInt(),
+            0xFF1B2A2F.toInt(), 0xFF4E6A72.toInt(), 0xFF00796B.toInt())
+        14 -> KbTheme(names[14], 0xFFEADBB5.toInt(), 0xFFFFF4D6.toInt(), 0xFFD9C690.toInt(),
+            0xFF3B2F0A.toInt(), 0xFF6E5A1B.toInt(), 0xFF7A5C00.toInt())
+        15 -> KbTheme(names[15], 0xFFF6F6F6.toInt(), 0xFFE2E2E2.toInt(), 0xFFCFCFCF.toInt(),
+            0xFF1E1E1E.toInt(), 0xFF555555.toInt(), 0xFF1F1F1F.toInt())
+        16 -> KbTheme(names[16], 0xFF2B2B2B.toInt(), 0xFF424242.toInt(), 0xFF555555.toInt(),
+            0xFFF2F2F2.toInt(), 0xFFB5B5B5.toInt(), 0xFFB3D4FF.toInt())
+        17 -> KbTheme(names[17], 0xFF0A1A12.toInt(), 0xFF163826.toInt(), 0xFF214D36.toInt(),
+            0xFFE8FFF1.toInt(), 0xFFA3D9B8.toInt(), 0xFF4CFF7A.toInt())
+        18 -> KbTheme(names[18], 0xFFFFB9E3.toInt(), 0xFFFFE4F4.toInt(), 0xFFF29BC8.toInt(),
+            0xFF4A0D33.toInt(), 0xFF7A2A5C.toInt(), 0xFFB0206F.toInt())
+        19 -> KbTheme(names[19], 0xFFB9C6FF.toInt(), 0xFFE7ECFF.toInt(), 0xFF9DAEF5.toInt(),
+            0xFF0E1A4D.toInt(), 0xFF3C4A8F.toInt(), 0xFF2E4BA8.toInt())
+        20 -> KbTheme(names[20], 0xFF0E1020.toInt(), 0xFF1C2040.toInt(), 0xFF2A3060.toInt(),
+            0xFFE6E9FF.toInt(), 0xFFA7AEE6.toInt(), 0xFFB8BFFF.toInt())
+        // gradien vertikal: biru indigo di atas, ungu di bawah
+        21 -> KbTheme(names[21], 0xFF1A1F5C.toInt(), 0xFF2F3585.toInt(), 0xFF434B9E.toInt(),
+            0xFFF1F2FF.toInt(), 0xFFB9BEF2.toInt(), 0xFFFF9AE0.toInt(), 0xFF6A2C8F.toInt())
+        22 -> KbTheme(names[22], 0xFF3A2A12.toInt(), 0xFF4A3A20.toInt(), 0xFF5E4B2C.toInt(),
+            0xFFF7E8CC.toInt(), 0xFFCDB88C.toInt(), 0xFFF2D6A8.toInt())
+        23 -> KbTheme(names[23], 0xFF1B1B25.toInt(), 0xFF2B2B3A.toInt(), 0xFF3B3B4F.toInt(),
+            0xFFE0E2F2.toInt(), 0xFFA6A9C4.toInt(), 0xFFF2A9D0.toInt())
         else -> null
     }
 
-    fun resolve(prefs: Prefs): KbTheme = builtin(prefs.themeIndex) ?: run {
-        val bg = parse(prefs.customBg, 0xFF14002E.toInt())
-        val key = parse(prefs.customKey, 0xFF2A1458.toInt())
-        val special = mix(key, parse(prefs.customText, 0xFFF3E8FF.toInt()), 0.15f)
-        // warna kustom yang kontrasnya terlalu rendah dikoreksi otomatis supaya tetap terbaca
-        val text = ensureContrast(parse(prefs.customText, 0xFFF3E8FF.toInt()), special, 4.5)
-            .let { ensureContrast(it, key, 4.5) }
-        val accent = parse(prefs.customAccent, 0xFFA78BFA.toInt())
-        KbTheme(names[4], bg, key, special, text, ensureContrast(mix(text, key, 0.35f), key, 3.0), accent)
+    /**
+     * Tema dari warna sistem. [base] = warna netral (gelap untuk tema gelap, terang untuk tema terang) dan
+     * [accent] = warna aksen sistem. Dibangun dengan tingkat kecerahan tetap lalu dijamin memenuhi target kontras
+     * lewat [fixup], jadi tetap terbaca apa pun wallpaper pengguna. Murni (tanpa Android).
+     */
+    fun dynamicFrom(name: String, dark: Boolean, base: Int, accent: Int): KbTheme {
+        val white = 0xFFFFFFFF.toInt()
+        val black = 0xFF000000.toInt()
+        return if (dark) {
+            val bg = mix(base, black, 0.35f)
+            val key = mix(bg, white, 0.12f)
+            val special = mix(bg, white, 0.22f)
+            val text = mix(base, white, 0.92f)
+            fixup(KbTheme(name, bg, key, special, text, mix(text, key, 0.4f), accent))
+        } else {
+            val bg = mix(base, black, 0.1f)
+            val key = mix(base, white, 0.9f)
+            val special = mix(bg, black, 0.14f)
+            val text = mix(base, black, 0.92f)
+            fixup(KbTheme(name, bg, key, special, text, mix(text, key, 0.45f), accent))
+        }
     }
+
+    /** Pastikan tema memenuhi semua target kontras (sama dengan yang diuji untuk tema bawaan). */
+    fun fixup(t: KbTheme): KbTheme {
+        val white = 0xFFFFFFFF.toInt()
+        val black = 0xFF000000.toInt()
+        var bg = t.bg
+        var key = t.key
+        var special = t.keySpecial
+        fun bgs() = listOfNotNull(bg, t.bgEnd)
+        fun visible(c: Int) = bgs().all { contrast(c, it) >= 1.15 }
+        // tombol terlihat dari latar: geser tombol menjauhi latar; bila mentok (mis. putih di atas abu sangat terang),
+        // geser latar menjauhi tombol
+        repeat(30) { if (!visible(key)) key = mix(key, if (luminance(key) >= luminance(bg)) white else black, 0.06f) }
+        repeat(30) { if (!visible(special)) special = mix(special, if (luminance(special) >= luminance(bg)) white else black, 0.06f) }
+        repeat(30) {
+            if (!visible(key) || !visible(special)) bg = mix(bg, if (luminance(bg) >= luminance(key)) white else black, 0.04f)
+        }
+        val text = ensureContrast(ensureContrast(t.text, key, 7.0), special, 4.5).let {
+            if (contrast(it, key) >= 7.0 && contrast(it, special) >= 4.5) it else onColor(mix(key, special, 0.5f))
+        }
+        val hint = ensureContrast(t.hint, key, 3.0)
+        val accent = bgs().fold(t.accent) { a, b -> ensureContrast(a, b, 3.0) }
+        return t.copy(bg = bg, key = key, keySpecial = special, text = text, hint = hint, accent = accent)
+    }
+
+    /** Tema untuk indeks [index]; tema dinamis butuh [context] (tanpa itu atau di Android < 12 jatuh ke Gelap/Terang). */
+    fun forIndex(index: Int, prefs: Prefs, context: Context?): KbTheme {
+        if (index in dynamicIndices) {
+            val night = context != null &&
+                (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+            val dark = index == 10 || (index == 9 && night)
+            return (if (context != null) DynamicColors.build(context, dark, names[index]) else null)
+                ?: builtin(if (dark) 0 else 1)!!.copy(name = names[index])
+        }
+        return builtin(index) ?: run {
+            val bg = parse(prefs.customBg, 0xFF14002E.toInt())
+            val key = parse(prefs.customKey, 0xFF2A1458.toInt())
+            val special = mix(key, parse(prefs.customText, 0xFFF3E8FF.toInt()), 0.15f)
+            // warna kustom yang kontrasnya terlalu rendah dikoreksi otomatis supaya tetap terbaca
+            val text = ensureContrast(parse(prefs.customText, 0xFFF3E8FF.toInt()), special, 4.5)
+                .let { ensureContrast(it, key, 4.5) }
+            val accent = parse(prefs.customAccent, 0xFFA78BFA.toInt())
+            KbTheme(names[4], bg, key, special, text, ensureContrast(mix(text, key, 0.35f), key, 3.0), accent)
+        }
+    }
+
+    /** Tema yang dipilih pengguna. Berikan [context] agar tema dinamis bisa memakai warna sistem. */
+    fun resolve(prefs: Prefs, context: Context? = null): KbTheme = forIndex(prefs.themeIndex, prefs, context)
 
     fun bgFile(context: Context) = File(context.filesDir, "bg.jpg")
 
@@ -153,14 +248,21 @@ object BackgroundCache {
 class BackgroundDrawable(
     private val color: Int,
     private val bitmap: Bitmap?,
-    private val dimPercent: Int
+    private val dimPercent: Int,
+    private val colorEnd: Int? = null
 ) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     override fun draw(canvas: Canvas) {
         val b = bounds
         paint.color = color
-        canvas.drawRect(b, paint)
+        if (colorEnd != null && b.height() > 0) {
+            paint.shader = android.graphics.LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(), color, colorEnd, android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawRect(b, paint)
+            paint.shader = null
+        } else {
+            canvas.drawRect(b, paint)
+        }
         val bmp = bitmap ?: return
         if (b.width() <= 0 || b.height() <= 0) return
         val scale = max(b.width().toFloat() / bmp.width, b.height().toFloat() / bmp.height)
