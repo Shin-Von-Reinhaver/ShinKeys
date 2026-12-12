@@ -178,7 +178,13 @@ object Themes {
             if (contrast(it, key) >= 7.0 && contrast(it, special) >= 4.5) it else onColor(mix(key, special, 0.5f))
         }
         val hint = ensureContrast(t.hint, key, 3.0)
-        val accent = bgs().fold(t.accent) { a, b -> ensureContrast(a, b, 3.0) }
+        // aksen: terlihat dari latar (>= 3) DAN label di atasnya terbaca (>= 4.5). Warna menengah (luminans ~0,19)
+        // gagal untuk teks hitam maupun putih, jadi digeser menjauhi tengah ke arah yang sama dengan jarak dari latar.
+        val away = if (luminance(bg) > 0.4) black else white
+        var accent = t.accent
+        repeat(40) {
+            if (contrast(onColor(accent), accent) < 4.5 || bgs().any { contrast(accent, it) < 3.0 }) accent = mix(accent, away, 0.06f)
+        }
         return t.copy(bg = bg, key = key, keySpecial = special, text = text, hint = hint, accent = accent)
     }
 
