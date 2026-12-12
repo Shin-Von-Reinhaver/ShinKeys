@@ -29,6 +29,25 @@ Buka aplikasi > "Aktifkan keyboard" > "Pilih keyboard".
 ## Berikutnya
 Kamus yang lebih kaya (mis. KBBI berlisensi terbuka bila ada), swipe dengan model yang dilatih dari gesture nyata, input suara offline, ikon vektor, mode melayang, popup huruf beraksen saat tombol ditahan, urutan toolbar yang bisa diatur.
 
+## Versi 0.6.0: pengaturan disederhanakan dan fitur ala SwiftKey/FUTO
+**Tampilan pengaturan.** Layar pengaturan kini berupa satu halaman utama berisi kategori (Mengetik, Prediksi & saran, Tata letak & tombol, Tema, Toolbar & aksi, Papan klip, Emoji, Input suara, Suara & getar, Privasi & data, Tentang). Tiap kategori membuka halaman datar berisi baris judul + keterangan + saklar, tanpa kartu dan tanpa pratinjau di halaman utama. Baris yang bergantung pada pengaturan lain diredupkan. Pratinjau keyboard hanya ada di halaman Ubah ukuran dan Bentuk tombol.
+
+**Mengetik.** Batalkan koreksi otomatis pada backspace, sisipan prediksi cepat, spasi setelah memilih saran, titik cepat, huruf besar otomatis, otomatis spasi setelah tanda baca, kontrol kursor (spasi), hapus cepat (geser dari tombol hapus ke kiri memilih kata, angkat jari untuk menghapus), hapus teks tempel sekaligus, input gerakan (spasi otomatis, sensitivitas), deteksi ketukan cerdas (memakai kamus untuk memilih huruf di perbatasan tombol), sembunyikan keyboard layar saat keyboard fisik terhubung.
+
+**Tata letak & tombol.** Tombol panah (baris pendek di bawah keyboard, bisa ditahan untuk berulang), tata letak diperluas (panah kiri/kanan di samping spasi), tombol emoji khusus, karakter beraksen dan tanda baca (tahan huruf/titik/koma, geser ke pilihan, angkat jari untuk mengetik), pop-up tombol, teks tombol besar, durasi penekanan lama, tampilkan/sembunyikan toolbar dan bar saran, mode satu tangan.
+
+**Prediksi & saran.** Jumlah saran 2 atau 3, prediksi emoji (kata kunci Indonesia dan Inggris di `assets/emoji_keywords.txt`), saran Tempel dari teks yang baru disalin, daftar kata terlarang, kamus pribadi, pintasan teks.
+
+**Toolbar & aksi.** Tombol titik tiga membuka panel Semua aksi. Aksi bisa ditampilkan/disembunyikan dan diurutkan: emoji, pilih semua, papan klip, editor teks, terjemahan, urungkan, ulangi, salin, potong, tempel, pengetikan suara, keyboard terpisah, ubah ukuran, mode penyamaran, ganti tema, gaya teks (huruf Unicode tebal/miring/dll.), dan panah. Panah di bar saran menyembunyikan toolbar; ikon mikrofon di bar saran memulai pengetikan suara.
+
+**Papan klip.** Riwayat, saran Tempel, jumlah klip yang disimpan, lama simpan dalam jam, simpan klip sensitif, klip yang disematkan di atas.
+
+**Input suara.** Memakai `SpeechRecognizer` bawaan sistem (bukan model offline buatan sendiri). Izin `RECORD_AUDIO` hanya diminta saat mikrofon pertama kali diketuk lewat layar izin transparan; ShinKey tidak menyimpan atau mengirim audio sendiri. Butuh layanan pengenal suara di perangkat (mis. dari Google); bila tidak ada, tombol memberi tahu.
+
+**Tema.** 24 tema: ditambah Dinamis Otomatis/Gelap/Terang (warna sistem Android 12+, jatuh ke Gelap/Terang di versi lama), Material Gelap/Terang, Bunga Matahari, Salju, Abu Baja, Zamrud, Gulali, Laut Dalam Terang/Gelap, Gradien (latar gradien vertikal), Konstruksi, Mocha. Semua palet diuji memenuhi target kontras yang sama; warna dinamis dikoreksi otomatis lewat `Themes.fixup`.
+
+**Belum ada / sengaja tidak dibuat.** Inline autofill, koreksi tata bahasa dan pencarian berbasis cloud, model bahasa transformer, menyimpan gambar/tangkapan layar di papan klip, font emoji kustom, pengetikan suara multimodal, pengaturan khusus bahasa Jepang, posisi angka di layar simbol, beberapa tema kustom sekaligus, drag-and-drop pada editor aksi (diganti tombol naik/turun), dan mode melayang.
+
 ## Pengaturan realtime (0.5.0)
 Perubahan pengaturan langsung diterapkan ke keyboard yang sedang aktif, tanpa menutup-membuka keyboard atau memulai ulang aplikasi.
 - **Jalur state**: `Prefs` (SharedPreferences) -> `Prefs.observe` -> `ChangeBatcher` (menggabungkan perubahan beruntun jadi satu pemrosesan) -> `SettingEffects` (menentukan apa yang perlu dilakukan: gambar ulang, bangun ulang panel, segarkan saran, hitung ulang kapital, atau tidak perlu apa pun karena nilai dibaca saat dipakai) -> `KeyboardService.applyAll()`.
@@ -54,7 +73,7 @@ Perubahan pengaturan langsung diterapkan ke keyboard yang sedang aktif, tanpa me
 - Aksesibilitas: setiap tombol menjadi simpul TalkBack dengan nama Indonesia (mis. "huruf kapital A", "Hapus"); tema Kontras Tinggi; ukuran huruf tombol bisa diperbesar.
 
 ## Batasan yang diketahui
-Belum diverifikasi di perangkat/emulator oleh pengembang fitur ini (hanya build dan tes lewat CI): gambar popup di baris atas (butuh `clipChildren=false` pada induk), geseran pegangan ubah ukuran, dan perilaku TalkBack. Mohon dicoba di perangkat nyata dan laporkan bila ada yang janggal.
+Belum diverifikasi di perangkat/emulator oleh pengembang fitur ini (hanya build dan tes lewat CI): gambar popup di baris atas (butuh `clipChildren=false` pada induk), geseran pegangan ubah ukuran, perilaku TalkBack, popup aksen, geser-hapus (memakai Ctrl+Shift+Kiri/Kanan sehingga bergantung pada aplikasi tujuan), pengetikan suara, tema dinamis, dan tampilan halaman pengaturan baru. Mohon dicoba di perangkat nyata dan laporkan bila ada yang janggal.
 
 ## Tampilan (0.4.0)
 - Semua ikon antarmuka (toolbar, tombol shift/hapus/enter/globe, panah, tab, panel) adalah ikon buatan sendiri yang digambar dengan Canvas (`view/Icons.kt`), bukan emoji dan bukan glyph font, sehingga sama di semua perangkat. Emoji hanya muncul sebagai isi panel emoji untuk diketik; tab kategori emoji berupa teks.
