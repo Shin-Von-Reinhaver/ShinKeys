@@ -22,7 +22,8 @@ enum class Icon {
     BACK, CLOSE, SWAP, PIN, CLOCK, CHECK,
     ARROW_LEFT, ARROW_RIGHT, ARROW_UP, ARROW_DOWN, HOME, END,
     SHIFT, CAPS, BACKSPACE, GLOBE, ENTER, SEARCH, SEND, NEXT, RESIZE, INCOGNITO,
-    MORE, MIC, SELECT_ALL, COPY, CUT, PASTE, PALETTE, TEXT_STYLE
+    MORE, MIC, SELECT_ALL, COPY, CUT, PASTE, PALETTE, TEXT_STYLE,
+    KEYBOARD, SPARKLE, LAYOUT, APPS, SOUND, SHIELD, INFO
 }
 
 class IconPainter {
@@ -258,6 +259,44 @@ class IconPainter {
                 poly(canvas, false, 8f, 16f, 12f, 20f, 16f, 16f)
                 line(canvas, 3.5f, 12f, 8f, 12f)
                 line(canvas, 16f, 12f, 20.5f, 12f)
+            }
+            Icon.KEYBOARD -> {                    // badan keyboard dengan tombol dan spasi
+                roundRect(canvas, 2.5f, 6f, 21.5f, 18f, 2.5f)
+                fill()
+                for (cx in listOf(6.5f, 10f, 13.5f, 17f)) circle(canvas, cx, 9.8f, 0.9f)
+                for (cx in listOf(8.2f, 12f, 15.8f)) circle(canvas, cx, 13f, 0.9f)
+                stroke()
+                line(canvas, 8f, 15.8f, 16f, 15.8f)
+            }
+            Icon.SPARKLE -> {                     // bintang empat sudut
+                poly(canvas, true, 12f, 3f, 14.2f, 9.8f, 21f, 12f, 14.2f, 14.2f, 12f, 21f, 9.8f, 14.2f, 3f, 12f, 9.8f, 9.8f)
+            }
+            Icon.LAYOUT -> {                      // bingkai dengan pembagi
+                roundRect(canvas, 3.5f, 3.5f, 20.5f, 20.5f, 3f)
+                line(canvas, 3.5f, 10f, 20.5f, 10f)
+                line(canvas, 11f, 10f, 11f, 20.5f)
+            }
+            Icon.APPS -> {                        // empat kotak
+                roundRect(canvas, 4f, 4f, 10.5f, 10.5f, 1.8f)
+                roundRect(canvas, 13.5f, 4f, 20f, 10.5f, 1.8f)
+                roundRect(canvas, 4f, 13.5f, 10.5f, 20f, 1.8f)
+                roundRect(canvas, 13.5f, 13.5f, 20f, 20f, 1.8f)
+            }
+            Icon.SOUND -> {                       // pengeras suara dengan gelombang
+                poly(canvas, true, 4f, 9.5f, 8f, 9.5f, 12.5f, 5.5f, 12.5f, 18.5f, 8f, 14.5f, 4f, 14.5f)
+                rect.set(x(9.5f), y(8f), x(17.5f), y(16f))
+                canvas.drawArc(rect, -50f, 100f, false, paint)
+                rect.set(x(7f), y(4.5f), x(22f), y(19.5f))
+                canvas.drawArc(rect, -50f, 100f, false, paint)
+            }
+            Icon.SHIELD -> {                      // perisai dengan centang
+                poly(canvas, true, 12f, 3f, 19.5f, 6f, 19.5f, 12f, 12f, 21f, 4.5f, 12f, 4.5f, 6f)
+                poly(canvas, false, 8.5f, 12f, 11f, 14.5f, 15.5f, 9.5f)
+            }
+            Icon.INFO -> {                        // lingkaran dengan huruf i
+                circle(canvas, 12f, 12f, 9f)
+                line(canvas, 12f, 11f, 12f, 16.5f)
+                fill(); circle(canvas, 12f, 7.9f, 1.1f); stroke()
             }
         }
     }
