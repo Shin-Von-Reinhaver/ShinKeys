@@ -24,6 +24,7 @@ import android.view.inputmethod.InputMethodManager
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -44,6 +45,9 @@ import com.shinvonreinhaver.keyboard.layout.KeyboardMetrics
 import com.shinvonreinhaver.keyboard.layout.LetterArrangement
 import com.shinvonreinhaver.keyboard.theme.BackgroundCache
 import com.shinvonreinhaver.keyboard.theme.Themes
+import com.shinvonreinhaver.keyboard.view.Icon
+import com.shinvonreinhaver.keyboard.view.IconDrawable
+import com.shinvonreinhaver.keyboard.view.IconView
 import com.shinvonreinhaver.keyboard.view.KeyboardPreviewView
 import com.shinvonreinhaver.keyboard.view.PanelUi
 import com.shinvonreinhaver.keyboard.view.dpi
@@ -75,6 +79,8 @@ class SettingsActivity : Activity() {
     private val swatchViews = ArrayList<View>()
     private lateinit var shortcutBox: LinearLayout
     private var card: LinearLayout? = null
+    /** Bila tidak null, [row] menambah baris ke wadah ini (kartu berkelompok) alih-alih langsung ke halaman. */
+    private var target: LinearLayout? = null
     private var preview: KeyboardPreviewView? = null
 
     /** Penyegar kontrol: dipanggil setiap pengaturan berubah, dari mana pun (layar ini atau keyboard aktif). */
@@ -180,8 +186,21 @@ class SettingsActivity : Activity() {
 
     /** Menambah baris ke halaman. Baris datar tanpa garis pemisah, supaya terlihat ringkas. */
     private fun row(v: View) {
-        root.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        (target ?: root).addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
+
+    /** Mulai kartu berlatar bulat; baris berikutnya masuk ke kartu ini sampai [endCard]. */
+    private fun beginCard() {
+        val group = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg(pal.card, dpi(20f).toFloat())
+            setPadding(0, dpi(4f), 0, dpi(4f))
+        }
+        root.addView(group, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpi(12f) })
+        target = group
+    }
+
+    private fun endCard() { target = null }
 
     private fun titleDesc(title: String, desc: String?): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -200,18 +219,14 @@ class SettingsActivity : Activity() {
     /** Bar atas halaman: panah kembali dan judul. */
     private fun appBar(title: String, back: Boolean = true) {
         val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; minimumHeight = dpi(64f) }
-        if (back) bar.addView(TextView(this).apply {
-            text = "\u2190"
-            textSize = 24f
-            gravity = Gravity.CENTER
-            setTextColor(pal.text)
-            minimumWidth = dpi(48f)
-            minimumHeight = dpi(48f)
-            isClickable = true
-            isFocusable = true
+        if (back) bar.addView(IconView(this).apply {
+            icon = Icon.BACK
+            tint = pal.text
+            pressedColor = withAlpha(pal.text, 30)
+            iconDp = 24f
             contentDescription = "Kembali"
             setOnClickListener { finish() }
-        })
+        }, LinearLayout.LayoutParams(dpi(48f), dpi(48f)))
         bar.addView(TextView(this).apply {
             text = title
             textSize = if (back) 20f else 28f
@@ -224,7 +239,7 @@ class SettingsActivity : Activity() {
     }
 
     /** Baris yang bisa diketuk (judul, keterangan): menuju halaman lain atau menjalankan aksi. */
-    private fun linkRow(title: String, desc: String?, danger: Boolean = false, onClick: () -> Unit): TextView {
+    private fun linkRow(title: String, desc: String?, danger: Boolean = false, icon: Icon? = null, onClick: () -> Unit): TextView {
         val box = titleDesc(title, desc)
         val titleView = box.getChildAt(0) as TextView
         if (danger) titleView.setTextColor(pal.danger)
@@ -237,7 +252,22 @@ class SettingsActivity : Activity() {
             contentDescription = if (desc != null) "$title. $desc" else title
             setOnClickListener { onClick() }
         }
+        if (icon != null) {
+            val tintColor = if (danger) pal.danger else pal.accent
+            line.setPadding(dpi(16f), dpi(10f), dpi(12f), dpi(10f))
+            line.addView(ImageView(this).apply {
+                setImageDrawable(IconDrawable(icon, tintColor, dpi(22f)))
+                scaleType = ImageView.ScaleType.CENTER
+                background = roundedBg(withAlpha(tintColor, 34), dpi(12f).toFloat())
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(dpi(44f), dpi(44f)).apply { rightMargin = dpi(16f) })
+        }
         line.addView(box, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (icon != null) line.addView(ImageView(this).apply {
+            setImageDrawable(IconDrawable(Icon.ARROW_RIGHT, pal.text2, dpi(18f)))
+            scaleType = ImageView.ScaleType.CENTER
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dpi(24f), dpi(24f)))
         row(line)
         return titleView
     }
@@ -488,7 +518,9 @@ class SettingsActivity : Activity() {
     private fun hub() {
         appBar("ShinKey", back = false)
         text("Keyboard cepat, ringkas, dan privat.")
-        val title = linkRow("Aktifkan ShinKey", "x") { statusAction?.invoke() }
+        beginCard()
+        val title = linkRow("Aktifkan ShinKey", "x", icon = Icon.KEYBOARD) { statusAction?.invoke() }
+        endCard()
         statusTitle = title
         statusView = (title.parent as LinearLayout).getChildAt(1) as TextView
         refreshStatus()
@@ -505,7 +537,23 @@ class SettingsActivity : Activity() {
             Triple("privacy", "Privasi & data", "Mode penyamaran, cadangan, hapus data"),
             Triple("about", "Tentang", "Versi dan lisensi")
         )
-        for ((id, t, d) in categories) linkRow(t, d) { open(id) }
+        beginCard()
+        for ((id, t, d) in categories) linkRow(t, d, icon = categoryIcon(id)) { open(id) }
+        endCard()
+    }
+
+    private fun categoryIcon(id: String): Icon = when (id) {
+        "typing" -> Icon.KEYBOARD
+        "predict" -> Icon.SPARKLE
+        "layout" -> Icon.LAYOUT
+        "theme" -> Icon.PALETTE
+        "actions" -> Icon.APPS
+        "clipboard" -> Icon.CLIPBOARD
+        "emoji" -> Icon.EMOJI
+        "voice" -> Icon.MIC
+        "sound" -> Icon.SOUND
+        "privacy" -> Icon.SHIELD
+        else -> Icon.INFO
     }
 
     private fun refreshStatus() {
