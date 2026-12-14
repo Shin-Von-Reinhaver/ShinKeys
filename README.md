@@ -44,7 +44,7 @@ Kamus yang lebih kaya (mis. KBBI berlisensi terbuka bila ada), swipe dengan mode
 
 **Input suara.** Memakai `SpeechRecognizer` bawaan sistem (bukan model offline buatan sendiri). Izin `RECORD_AUDIO` hanya diminta saat mikrofon pertama kali diketuk lewat layar izin transparan; ShinKey tidak menyimpan atau mengirim audio sendiri. Butuh layanan pengenal suara di perangkat (mis. dari Google); bila tidak ada, tombol memberi tahu.
 
-**Tema.** 24 tema: ditambah Dinamis Otomatis/Gelap/Terang (warna sistem Android 12+, jatuh ke Gelap/Terang di versi lama), Material Gelap/Terang, Bunga Matahari, Salju, Abu Baja, Zamrud, Gulali, Laut Dalam Terang/Gelap, Gradien (latar gradien vertikal), Konstruksi, Mocha. Semua palet diuji memenuhi target kontras yang sama; warna dinamis dikoreksi otomatis lewat `Themes.fixup`.
+**Tema.** 32 tema (0.6.1 menambah Nord, Dracula, Sakura, Senja, Matcha, Lavender, Solarized Gelap, dan Aurora bergradien; semuanya lolos tes kontras yang sama). Sebelumnya 24 tema: ditambah Dinamis Otomatis/Gelap/Terang (warna sistem Android 12+, jatuh ke Gelap/Terang di versi lama), Material Gelap/Terang, Bunga Matahari, Salju, Abu Baja, Zamrud, Gulali, Laut Dalam Terang/Gelap, Gradien (latar gradien vertikal), Konstruksi, Mocha. Semua palet diuji memenuhi target kontras yang sama; warna dinamis dikoreksi otomatis lewat `Themes.fixup`.
 
 **Belum ada / sengaja tidak dibuat.** Inline autofill, koreksi tata bahasa dan pencarian berbasis cloud, model bahasa transformer, menyimpan gambar/tangkapan layar di papan klip, font emoji kustom, pengetikan suara multimodal, pengaturan khusus bahasa Jepang, posisi angka di layar simbol, beberapa tema kustom sekaligus, drag-and-drop pada editor aksi (diganti tombol naik/turun), dan mode melayang.
 

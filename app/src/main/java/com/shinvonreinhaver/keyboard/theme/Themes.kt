@@ -31,17 +31,21 @@ object Themes {
     val names = listOf(
         "Gelap", "Terang", "Ungu Malam", "AMOLED", "Custom", "Kontras Tinggi", "Biru Laut", "Hijau Hutan", "Mawar",
         "Dinamis Otomatis", "Dinamis Gelap", "Dinamis Terang", "Material Gelap", "Material Terang", "Bunga Matahari",
-        "Salju", "Abu Baja", "Zamrud", "Gulali", "Laut Dalam Terang", "Laut Dalam Gelap", "Gradien", "Konstruksi", "Mocha"
+        "Salju", "Abu Baja", "Zamrud", "Gulali", "Laut Dalam Terang", "Laut Dalam Gelap", "Gradien", "Konstruksi", "Mocha",
+        "Nord", "Dracula", "Sakura", "Senja", "Matcha", "Lavender", "Solarized Gelap", "Aurora"
     )
 
     /** Urutan tampil di pemilih tema (Custom paling akhir). */
-    val order = listOf(0, 1, 9, 10, 11, 12, 13, 3, 2, 14, 15, 16, 17, 18, 19, 20, 21, 22, 5, 23, 6, 7, 8, 4)
+    val order = listOf(0, 1, 9, 10, 11, 12, 13, 3, 2, 14, 15, 16, 17, 18, 19, 20, 21, 22, 5, 23, 6, 7, 8, 24, 25, 26, 27, 28, 29, 30, 31, 4)
 
     /** Tema yang warnanya diambil dari sistem (Android 12+); di Android lama jatuh ke Gelap/Terang. */
     val dynamicIndices = listOf(9, 10, 11)
 
     /** Semua indeks tema bawaan murni (tanpa Custom dan tanpa tema dinamis). */
-    val builtinIndices = listOf(0, 1, 2, 3, 5, 6, 7, 8, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23)
+    val builtinIndices = listOf(0, 1, 2, 3, 5, 6, 7, 8, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31)
+
+    /** Tema berlatar gradien vertikal (bgEnd terisi). */
+    val gradientIndices = listOf(21, 31)
 
     // ---- matematika warna murni (tanpa kelas Android, supaya bisa dites di JVM) ----
     fun red(c: Int) = (c shr 16) and 0xFF
@@ -132,6 +136,23 @@ object Themes {
             0xFFF7E8CC.toInt(), 0xFFCDB88C.toInt(), 0xFFF2D6A8.toInt())
         23 -> KbTheme(names[23], 0xFF1B1B25.toInt(), 0xFF2B2B3A.toInt(), 0xFF3B3B4F.toInt(),
             0xFFE0E2F2.toInt(), 0xFFA6A9C4.toInt(), 0xFFF2A9D0.toInt())
+        24 -> KbTheme(names[24], 0xFF2E3440.toInt(), 0xFF434C5E.toInt(), 0xFF4C566A.toInt(),
+            0xFFECEFF4.toInt(), 0xFFB8C2D6.toInt(), 0xFF88C0D0.toInt())
+        25 -> KbTheme(names[25], 0xFF1E1F29.toInt(), 0xFF343746.toInt(), 0xFF44475A.toInt(),
+            0xFFF8F8F2.toInt(), 0xFFB4B8D4.toInt(), 0xFFBD93F9.toInt())
+        26 -> KbTheme(names[26], 0xFFF6E3EA.toInt(), 0xFFFFFFFF.toInt(), 0xFFE8C4D2.toInt(),
+            0xFF3A1824.toInt(), 0xFF6E4252.toInt(), 0xFFB03A6A.toInt())
+        27 -> KbTheme(names[27], 0xFF2A1420.toInt(), 0xFF4A2638.toInt(), 0xFF5E3347.toInt(),
+            0xFFFFE9DC.toInt(), 0xFFE0B8A8.toInt(), 0xFFFF8A5B.toInt())
+        28 -> KbTheme(names[28], 0xFFDDE8D2.toInt(), 0xFFF7FBF0.toInt(), 0xFFBBCFA8.toInt(),
+            0xFF1E3317.toInt(), 0xFF4A6340.toInt(), 0xFF2E7D32.toInt())
+        29 -> KbTheme(names[29], 0xFFE4DDF5.toInt(), 0xFFFFFFFF.toInt(), 0xFFC9BCEB.toInt(),
+            0xFF24163F.toInt(), 0xFF58477F.toInt(), 0xFF6A48C9.toInt())
+        30 -> KbTheme(names[30], 0xFF002B36.toInt(), 0xFF0D4452.toInt(), 0xFF1A5766.toInt(),
+            0xFFEEE8D5.toInt(), 0xFFA9BCC0.toInt(), 0xFF2AA198.toInt())
+        // gradien vertikal: biru laut di atas, ungu di bawah
+        31 -> KbTheme(names[31], 0xFF0B1F2A.toInt(), 0xFF1B4A55.toInt(), 0xFF266070.toInt(),
+            0xFFE6FBF7.toInt(), 0xFFA5D8D0.toInt(), 0xFF5EEAD4.toInt(), 0xFF2D1B4E.toInt())
         else -> null
     }
 
