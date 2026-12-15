@@ -7,14 +7,17 @@ enum class Layer { LETTERS, SYMBOLS1, SYMBOLS2 }
 
 /** Susunan huruf yang bisa dipilih. Indeks tersimpan di pengaturan; 0 = QWERTY (bawaan). */
 object LetterArrangement {
-    val names = listOf("QWERTY", "QWERTZ", "AZERTY", "Colemak")
+    val names = listOf("QWERTY", "QWERTZ", "AZERTY", "Colemak", "Colemak DH", "Workman", "Norman")
 
     // tiga baris huruf; panjang baris boleh 9, 10, atau (baris 3) 6..7
     private val rows = listOf(
         listOf("qwertyuiop", "asdfghjkl", "zxcvbnm"),
         listOf("qwertzuiop", "asdfghjkl", "yxcvbnm"),
         listOf("azertyuiop", "qsdfghjklm", "wxcvbn"),
-        listOf("qwfpgjluy;", "arstdhneio", "zxcvbkm")
+        listOf("qwfpgjluy;", "arstdhneio", "zxcvbkm"),
+        listOf("qwfpbjluy;", "arstgmneio", "zxcdvkh"),     // Colemak DH (matriks)
+        listOf("qdrwbjfup;", "ashtgyneoi", "zxmcvkl"),     // Workman
+        listOf("qwdfkjurl;", "asetgyniop", "zxcvbpm")      // Norman
     )
 
     val count: Int get() = rows.size

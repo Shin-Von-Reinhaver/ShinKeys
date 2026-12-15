@@ -65,7 +65,7 @@ class Prefs(context: Context) {
     var hints by boolPref(K.HINTS, true)
     var numberRow by boolPref(K.NUMBER_ROW, false)
     var longPressMs by intPref(K.LONG_PRESS_MS, 350, 150, 800)
-    var letterLayout by intPref(K.LETTER_LAYOUT, 0, 0, 3)    // 0 QWERTY, 1 QWERTZ, 2 AZERTY, 3 Colemak
+    var letterLayout by intPref(K.LETTER_LAYOUT, 0, 0, 6)    // 0 QWERTY, 1 QWERTZ, 2 AZERTY, 3 Colemak, 4 Colemak DH, 5 Workman, 6 Norman
     var arrowKeys by boolPref(K.ARROW_KEYS, false)           // baris panah kecil di bawah keyboard
     var extendedLayout by boolPref(K.EXTENDED_LAYOUT, false) // panah kiri/kanan di samping spasi
     var emojiKey by boolPref(K.EMOJI_KEY, false)             // tombol emoji khusus di baris bawah

@@ -64,7 +64,7 @@ Perubahan pengaturan langsung diterapkan ke keyboard yang sedang aktif, tanpa me
 - Tinggi total tetap dibatasi sekitar 56% tinggi layar agar kolom teks terlihat.
 
 ## Fitur lain di 0.5.0
-- Susunan huruf QWERTY, QWERTZ, AZERTY, Colemak (simbol tahan mengikuti posisi tombol).
+- Susunan huruf QWERTY, QWERTZ, AZERTY, Colemak, Colemak DH, Workman, Norman (simbol tahan mengikuti posisi tombol); kolom pencarian di halaman utama pengaturan.
 - Mode penyamaran: tidak mempelajari kata, tidak menyimpan email, tidak mencatat clipboard.
 - Kamus pribadi: cari, hapus, dan tambah kata yang dipelajari. Pintasan teks (ketik pintasan lalu spasi diganti teks panjang; Hapus membatalkan).
 - Hapus otomatis riwayat clipboard (1 jam sampai 7 hari; yang disematkan dikecualikan).

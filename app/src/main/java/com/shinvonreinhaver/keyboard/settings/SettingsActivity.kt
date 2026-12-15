@@ -429,6 +429,20 @@ class SettingsActivity : Activity() {
         cardRow(box)
     }
 
+    /** Pilihan tunggal dari daftar panjang: baris berisi nilai saat ini, ketukan membuka dialog daftar pilihan. */
+    private fun chooseRow(label: String, options: List<String>, get: () -> Int, onPick: (Int) -> Unit) {
+        fun current() = options[get().coerceIn(0, options.size - 1)]
+        val title = linkRow(label, current()) {
+            AlertDialog.Builder(this)
+                .setTitle(label)
+                .setSingleChoiceItems(options.toTypedArray(), get().coerceIn(0, options.size - 1)) { d, which -> onPick(which); d.dismiss() }
+                .setNegativeButton("Batal", null)
+                .show()
+        }
+        val desc = (title.parent as LinearLayout).getChildAt(1) as TextView
+        bound += { desc.text = current() }
+    }
+
     private fun subheading(t: String) {
         row(TextView(this).apply {
             text = t
@@ -539,6 +553,19 @@ class SettingsActivity : Activity() {
     private fun hub() {
         appBar("ShinKey", back = false)
         text("Keyboard cepat, ringkas, dan privat.")
+        val search = EditText(this).apply {
+            hint = "Cari pengaturan\u2026"
+            textSize = 15f
+            setSingleLine(true)
+            setTextColor(pal.text)
+            setHintTextColor(pal.text2)
+            background = roundedBg(withAlpha(pal.text, 18), dpi(28f).toFloat())
+            setPadding(dpi(18f), 0, dpi(18f), 0)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(IconDrawable(Icon.SEARCH, pal.text2, dpi(20f)), null, null, null)
+            compoundDrawablePadding = dpi(12f)
+            contentDescription = "Cari pengaturan"
+        }
+        root.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(52f)).apply { topMargin = dpi(8f); bottomMargin = dpi(8f) })
         val title = linkRow("Aktifkan ShinKey", "x", icon = Icon.KEYBOARD, iconColor = pal.accent) { statusAction?.invoke() }
         statusTitle = title
         statusView = (title.parent as LinearLayout).getChildAt(1) as TextView
@@ -556,7 +583,43 @@ class SettingsActivity : Activity() {
             Triple("privacy", "Privasi & data", "Mode penyamaran, cadangan, hapus data"),
             Triple("about", "Tentang", "Versi dan lisensi")
         )
-        for ((id, t, d) in categories) linkRow(t, d, icon = categoryIcon(id), iconColor = categoryColor(id)) { open(id) }
+        val keywords = mapOf(
+            "typing" to "ketik koreksi otomatis huruf besar kapital spasi titik gerakan swipe geser autocorrect",
+            "predict" to "prediksi saran kata kamus pintasan teks larangan",
+            "layout" to "tata letak susunan qwerty qwertz azerty colemak workman norman ukuran tinggi split terpisah simbol aksen angka panah",
+            "theme" to "tema warna gelap terang latar foto gradien bentuk tombol",
+            "actions" to "toolbar aksi tombol urutan",
+            "clipboard" to "papan klip salin tempel riwayat",
+            "emoji" to "emoji prediksi",
+            "voice" to "suara mikrofon dikte bicara",
+            "sound" to "suara getar haptik ketukan",
+            "privacy" to "privasi penyamaran incognito cadangan ekspor impor hapus data setel ulang",
+            "about" to "tentang versi lisensi"
+        )
+        val entries = ArrayList<Pair<View, String>>()
+        for ((id, t, d) in categories) {
+            val tv = linkRow(t, d, icon = categoryIcon(id), iconColor = categoryColor(id)) { open(id) }
+            entries += ((tv.parent as View).parent as View) to "$t $d ${keywords[id] ?: ""}".lowercase()
+        }
+        val empty = text("Tidak ada pengaturan yang cocok.")
+        empty.visibility = View.GONE
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val words = s?.toString().orEmpty().trim().lowercase().split(' ').filter { it.isNotEmpty() }
+                var shown = 0
+                for ((v, hay) in entries) {
+                    val ok = words.all { hay.contains(it) }
+                    v.visibility = if (ok) View.VISIBLE else View.GONE
+                    if (ok) shown++
+                }
+                empty.visibility = if (shown == 0) View.VISIBLE else View.GONE
+            }
+        })
+        // jangan biarkan kolom pencarian merebut fokus (dan memunculkan keyboard) saat halaman dibuka
+        root.isFocusableInTouchMode = true
+        root.requestFocus()
     }
 
     private fun categoryIcon(id: String): Icon = when (id) {
@@ -703,7 +766,7 @@ class SettingsActivity : Activity() {
         switchRow("Tombol panah", "Menampilkan baris tombol panah di bawah keyboard", { prefs.arrowKeys }, { prefs.arrowKeys = it })
         switchRow("Tata letak diperluas", "Menampilkan tombol panah kiri dan kanan di samping spasi", { prefs.extendedLayout }, { prefs.extendedLayout = it })
         switchRow("Tombol emoji khusus", "Tampilkan tombol emoji di baris bawah keyboard", { prefs.emojiKey }, { prefs.emojiKey = it })
-        segmentRow("Susunan huruf", LetterArrangement.names, { prefs.letterLayout }, { prefs.letterLayout = it })
+        chooseRow("Susunan huruf", LetterArrangement.names, { prefs.letterLayout }, { prefs.letterLayout = it })
         switchRow("Simbol tekan lama", "Selalu tampilkan simbol tekan lama pada keyboard", { prefs.hints }, { prefs.hints = it })
         switchRow("Karakter beraksen", "Tekan lama untuk melihat semua aksen yang tersedia", { prefs.accents }, { prefs.accents = it })
         switchRow("Titik cepat pada tombol titik", "Tekan lama titik atau koma untuk tanda baca lain", { prefs.quickPeriod }, { prefs.quickPeriod = it })
