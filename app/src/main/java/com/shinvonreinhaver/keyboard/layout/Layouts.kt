@@ -17,7 +17,7 @@ object LetterArrangement {
         listOf("qwfpgjluy;", "arstdhneio", "zxcvbkm"),
         listOf("qwfpbjluy;", "arstgmneio", "zxcdvkh"),     // Colemak DH (matriks)
         listOf("qdrwbjfup;", "ashtgyneoi", "zxmcvkl"),     // Workman
-        listOf("qwdfkjurl;", "asetgyniop", "zxcvbpm")      // Norman
+        listOf("qwdfkjurl;", "asetgynioh", "zxcvbpm")      // Norman
     )
 
     val count: Int get() = rows.size
