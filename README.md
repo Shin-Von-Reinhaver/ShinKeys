@@ -29,6 +29,9 @@ Buka aplikasi > "Aktifkan keyboard" > "Pilih keyboard".
 ## Berikutnya
 Kamus yang lebih kaya (mis. KBBI berlisensi terbuka bila ada), swipe dengan model yang dilatih dari gesture nyata, input suara offline, ikon vektor, mode melayang, popup huruf beraksen saat tombol ditahan, urutan toolbar yang bisa diatur.
 
+## Versi 0.6.1: tampilan pengaturan gaya REX
+Layar pengaturan memakai kartu bulat per baris di atas latar abu gelap, saklar Material 3 bercentang, tombol kembali bulat, chip ikon berwarna per kategori (7 ikon vektor baru), dan kolom pencarian di halaman utama. Ditambah 8 tema, serta susunan huruf Colemak DH, Workman, dan Norman. Belum diverifikasi di perangkat; hanya build dan tes lewat CI.
+
 ## Versi 0.6.0: pengaturan disederhanakan dan fitur ala SwiftKey/FUTO
 **Tampilan pengaturan.** Layar pengaturan kini berupa satu halaman utama berisi kategori (Mengetik, Prediksi & saran, Tata letak & tombol, Tema, Toolbar & aksi, Papan klip, Emoji, Input suara, Suara & getar, Privasi & data, Tentang). Tiap kategori membuka halaman datar berisi baris judul + keterangan + saklar, tanpa kartu dan tanpa pratinjau di halaman utama. Baris yang bergantung pada pengaturan lain diredupkan. Pratinjau keyboard hanya ada di halaman Ubah ukuran dan Bentuk tombol.
 
