@@ -29,6 +29,9 @@ Buka aplikasi > "Aktifkan keyboard" > "Pilih keyboard".
 ## Berikutnya
 Kamus yang lebih kaya (mis. KBBI berlisensi terbuka bila ada), swipe dengan model yang dilatih dari gesture nyata, input suara offline, ikon vektor, mode melayang, popup huruf beraksen saat tombol ditahan, urutan toolbar yang bisa diatur.
 
+## Versi 0.6.1: tampilan pengaturan gaya REX
+Layar pengaturan memakai kartu bulat per baris di atas latar abu gelap, saklar Material 3 bercentang, tombol kembali bulat, chip ikon berwarna per kategori (7 ikon vektor baru), dan kolom pencarian di halaman utama. Ditambah 8 tema, serta susunan huruf Colemak DH, Workman, dan Norman. Belum diverifikasi di perangkat; hanya build dan tes lewat CI.
+
 ## Versi 0.6.0: pengaturan disederhanakan dan fitur ala SwiftKey/FUTO
 **Tampilan pengaturan.** Layar pengaturan kini berupa satu halaman utama berisi kategori (Mengetik, Prediksi & saran, Tata letak & tombol, Tema, Toolbar & aksi, Papan klip, Emoji, Input suara, Suara & getar, Privasi & data, Tentang). Tiap kategori membuka halaman datar berisi baris judul + keterangan + saklar, tanpa kartu dan tanpa pratinjau di halaman utama. Baris yang bergantung pada pengaturan lain diredupkan. Pratinjau keyboard hanya ada di halaman Ubah ukuran dan Bentuk tombol.
 
@@ -44,7 +47,7 @@ Kamus yang lebih kaya (mis. KBBI berlisensi terbuka bila ada), swipe dengan mode
 
 **Input suara.** Memakai `SpeechRecognizer` bawaan sistem (bukan model offline buatan sendiri). Izin `RECORD_AUDIO` hanya diminta saat mikrofon pertama kali diketuk lewat layar izin transparan; ShinKey tidak menyimpan atau mengirim audio sendiri. Butuh layanan pengenal suara di perangkat (mis. dari Google); bila tidak ada, tombol memberi tahu.
 
-**Tema.** 24 tema: ditambah Dinamis Otomatis/Gelap/Terang (warna sistem Android 12+, jatuh ke Gelap/Terang di versi lama), Material Gelap/Terang, Bunga Matahari, Salju, Abu Baja, Zamrud, Gulali, Laut Dalam Terang/Gelap, Gradien (latar gradien vertikal), Konstruksi, Mocha. Semua palet diuji memenuhi target kontras yang sama; warna dinamis dikoreksi otomatis lewat `Themes.fixup`.
+**Tema.** 32 tema (0.6.1 menambah Nord, Dracula, Sakura, Senja, Matcha, Lavender, Solarized Gelap, dan Aurora bergradien; semuanya lolos tes kontras yang sama). Sebelumnya 24 tema: ditambah Dinamis Otomatis/Gelap/Terang (warna sistem Android 12+, jatuh ke Gelap/Terang di versi lama), Material Gelap/Terang, Bunga Matahari, Salju, Abu Baja, Zamrud, Gulali, Laut Dalam Terang/Gelap, Gradien (latar gradien vertikal), Konstruksi, Mocha. Semua palet diuji memenuhi target kontras yang sama; warna dinamis dikoreksi otomatis lewat `Themes.fixup`.
 
 **Belum ada / sengaja tidak dibuat.** Inline autofill, koreksi tata bahasa dan pencarian berbasis cloud, model bahasa transformer, menyimpan gambar/tangkapan layar di papan klip, font emoji kustom, pengetikan suara multimodal, pengaturan khusus bahasa Jepang, posisi angka di layar simbol, beberapa tema kustom sekaligus, drag-and-drop pada editor aksi (diganti tombol naik/turun), dan mode melayang.
 
@@ -64,7 +67,7 @@ Perubahan pengaturan langsung diterapkan ke keyboard yang sedang aktif, tanpa me
 - Tinggi total tetap dibatasi sekitar 56% tinggi layar agar kolom teks terlihat.
 
 ## Fitur lain di 0.5.0
-- Susunan huruf QWERTY, QWERTZ, AZERTY, Colemak (simbol tahan mengikuti posisi tombol).
+- Susunan huruf QWERTY, QWERTZ, AZERTY, Colemak, Colemak DH, Workman, Norman (simbol tahan mengikuti posisi tombol); kolom pencarian di halaman utama pengaturan.
 - Mode penyamaran: tidak mempelajari kata, tidak menyimpan email, tidak mencatat clipboard.
 - Kamus pribadi: cari, hapus, dan tambah kata yang dipelajari. Pintasan teks (ketik pintasan lalu spasi diganti teks panjang; Hapus membatalkan).
 - Hapus otomatis riwayat clipboard (1 jam sampai 7 hari; yang disematkan dikecualikan).

@@ -20,8 +20,8 @@ class SettingsPalette(
             accent = 0xFF1859C7.toInt(), divider = 0xFFE1E5E9.toInt(), danger = 0xFFB3261E.toInt()
         )
         val DARK = SettingsPalette(
-            bg = 0xFF101214.toInt(), card = 0xFF1C2024.toInt(), text = 0xFFE8EAED.toInt(), text2 = 0xFFA9AFB6.toInt(),
-            accent = 0xFF8AB4F8.toInt(), divider = 0xFF2C3136.toInt(), danger = 0xFFF2B8B5.toInt()
+            bg = 0xFF121212.toInt(), card = 0xFF000000.toInt(), text = 0xFFE8EAED.toInt(), text2 = 0xFFA9AFB6.toInt(),
+            accent = 0xFFAEC6FF.toInt(), divider = 0xFF242424.toInt(), danger = 0xFFF2B8B5.toInt()
         )
         fun forNight(night: Boolean) = if (night) DARK else LIGHT
     }

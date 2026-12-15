@@ -30,7 +30,7 @@ class ThemeTest {
     }
 
     @Test fun onlyTheGradientThemeHasAnEndColor() {
-        for (i in Themes.builtinIndices) if (i != 21) assertNull(Themes.names[i], Themes.builtin(i)!!.bgEnd)
+        for (i in Themes.builtinIndices) if (i !in Themes.gradientIndices) assertNull(Themes.names[i], Themes.builtin(i)!!.bgEnd)
     }
 
     @Test fun builtInThemeNamesAreUnique() {
