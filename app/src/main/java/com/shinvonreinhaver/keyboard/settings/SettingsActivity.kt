@@ -13,6 +13,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -28,7 +30,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import com.shinvonreinhaver.keyboard.data.BlacklistStore
@@ -50,6 +51,7 @@ import com.shinvonreinhaver.keyboard.view.IconDrawable
 import com.shinvonreinhaver.keyboard.view.IconView
 import com.shinvonreinhaver.keyboard.view.KeyboardPreviewView
 import com.shinvonreinhaver.keyboard.view.PanelUi
+import com.shinvonreinhaver.keyboard.view.ToggleView
 import com.shinvonreinhaver.keyboard.view.dpi
 import com.shinvonreinhaver.keyboard.view.roundedBg
 import com.shinvonreinhaver.keyboard.view.withAlpha
@@ -79,8 +81,6 @@ class SettingsActivity : Activity() {
     private val swatchViews = ArrayList<View>()
     private lateinit var shortcutBox: LinearLayout
     private var card: LinearLayout? = null
-    /** Bila tidak null, [row] menambah baris ke wadah ini (kartu berkelompok) alih-alih langsung ke halaman. */
-    private var target: LinearLayout? = null
     private var preview: KeyboardPreviewView? = null
 
     /** Penyegar kontrol: dipanggil setiap pengaturan berubah, dari mana pun (layar ini atau keyboard aktif). */
@@ -171,10 +171,9 @@ class SettingsActivity : Activity() {
     private fun section(title: String, desc: String? = null) {
         root.addView(TextView(this).apply {
             text = title
-            textSize = 14f
-            setTypeface(typeface, Typeface.BOLD)
+            textSize = 13f
             setTextColor(pal.accent)
-            setPadding(0, dpi(22f), 0, dpi(if (desc == null) 6f else 2f))
+            setPadding(dpi(12f), dpi(20f), 0, dpi(if (desc == null) 8f else 2f))
         })
         if (desc != null) root.addView(TextView(this).apply {
             text = desc
@@ -186,21 +185,56 @@ class SettingsActivity : Activity() {
 
     /** Menambah baris ke halaman. Baris datar tanpa garis pemisah, supaya terlihat ringkas. */
     private fun row(v: View) {
-        (target ?: root).addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
-    /** Mulai kartu berlatar bulat; baris berikutnya masuk ke kartu ini sampai [endCard]. */
-    private fun beginCard() {
-        val group = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundedBg(pal.card, dpi(20f).toFloat())
-            setPadding(0, dpi(4f), 0, dpi(4f))
+    /** Latar kartu satu baris; baris yang bisa diketuk berubah warna saat ditekan. */
+    private fun cardBg(clickable: Boolean): Drawable {
+        val r = dpi(18f).toFloat()
+        if (!clickable) return roundedBg(pal.card, r)
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), roundedBg(Themes.mix(pal.card, pal.accent, 0.18f), r))
+            addState(intArrayOf(), roundedBg(pal.card, r))
         }
-        root.addView(group, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpi(12f) })
-        target = group
     }
 
-    private fun endCard() { target = null }
+    /** Menambah satu baris sebagai kartu bulat tersendiri (gaya daftar pengaturan REX). */
+    private fun cardRow(v: View) {
+        v.background = cardBg(v.isClickable)
+        v.setPadding(maxOf(v.paddingLeft, dpi(16f)), v.paddingTop, maxOf(v.paddingRight, dpi(16f)), v.paddingBottom)
+        root.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dpi(2f); bottomMargin = dpi(2f)
+        })
+    }
+
+    /** Saklar Material 3 berwarna sesuai palet halaman. [onChange] hanya dipanggil oleh sentuhan pengguna. */
+    private fun makeToggle(label: String, initial: Boolean, onChange: (Boolean) -> Unit): ToggleView = ToggleView(this).apply {
+        trackOn = pal.accent
+        thumbOn = if (Themes.isLight(pal.bg)) 0xFFFFFFFF.toInt() else Themes.mix(pal.accent, 0xFF000000.toInt(), 0.72f)
+        iconOn = pal.accent
+        trackOff = Themes.mix(pal.card, pal.text, 0.10f)
+        outlineOff = pal.text2
+        thumbOff = pal.text2
+        iconOff = pal.card
+        checked = initial
+        contentDescription = label
+        onToggle = onChange
+    }
+
+    /** Warna chip ikon tiap kategori di halaman utama (nuansa beragam seperti daftar pengaturan REX). */
+    private fun categoryColor(id: String): Int = when (id) {
+        "typing" -> 0xFF7DA7FF
+        "predict" -> 0xFFC59BFF
+        "layout" -> 0xFF5ED0C7
+        "theme" -> 0xFFFFA8C5
+        "actions" -> 0xFFF2C35B
+        "clipboard" -> 0xFF8FD16B
+        "emoji" -> 0xFFFFB86B
+        "voice" -> 0xFFFF8A8A
+        "sound" -> 0xFF6BC7F2
+        "privacy" -> 0xFF9FA8FF
+        else -> 0xFFB4B9C0
+    }.toInt()
 
     private fun titleDesc(title: String, desc: String?): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -223,23 +257,23 @@ class SettingsActivity : Activity() {
             icon = Icon.BACK
             tint = pal.text
             pressedColor = withAlpha(pal.text, 30)
-            iconDp = 24f
+            iconDp = 22f
+            background = roundedBg(withAlpha(pal.text, 22), dpi(20f).toFloat())     // tombol kembali bulat
             contentDescription = "Kembali"
             setOnClickListener { finish() }
-        }, LinearLayout.LayoutParams(dpi(48f), dpi(48f)))
+        }, LinearLayout.LayoutParams(dpi(40f), dpi(40f)))
         bar.addView(TextView(this).apply {
             text = title
-            textSize = if (back) 20f else 28f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(pal.text)
+            textSize = if (back) 22f else 28f
+            setTextColor(pal.accent)
             if (!back) setPadding(0, dpi(8f), 0, 0)
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (back) leftMargin = dpi(8f) })
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (back) leftMargin = dpi(16f) })
         row(bar)
         this.title = title
     }
 
     /** Baris yang bisa diketuk (judul, keterangan): menuju halaman lain atau menjalankan aksi. */
-    private fun linkRow(title: String, desc: String?, danger: Boolean = false, icon: Icon? = null, onClick: () -> Unit): TextView {
+    private fun linkRow(title: String, desc: String?, danger: Boolean = false, icon: Icon? = null, iconColor: Int? = null, onClick: () -> Unit): TextView {
         val box = titleDesc(title, desc)
         val titleView = box.getChildAt(0) as TextView
         if (danger) titleView.setTextColor(pal.danger)
@@ -253,12 +287,12 @@ class SettingsActivity : Activity() {
             setOnClickListener { onClick() }
         }
         if (icon != null) {
-            val tintColor = if (danger) pal.danger else pal.accent
+            val tintColor = iconColor ?: if (danger) pal.danger else pal.accent
             line.setPadding(dpi(16f), dpi(10f), dpi(12f), dpi(10f))
             line.addView(ImageView(this).apply {
                 setImageDrawable(IconDrawable(icon, tintColor, dpi(22f)))
                 scaleType = ImageView.ScaleType.CENTER
-                background = roundedBg(withAlpha(tintColor, 34), dpi(12f).toFloat())
+                background = roundedBg(withAlpha(tintColor, 40), dpi(22f).toFloat())     // chip bulat
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LinearLayout.LayoutParams(dpi(44f), dpi(44f)).apply { rightMargin = dpi(16f) })
         }
@@ -268,7 +302,7 @@ class SettingsActivity : Activity() {
             scaleType = ImageView.ScaleType.CENTER
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dpi(24f), dpi(24f)))
-        row(line)
+        cardRow(line)
         return titleView
     }
 
@@ -299,11 +333,6 @@ class SettingsActivity : Activity() {
         return b
     }
 
-    private fun tint(): ColorStateList = ColorStateList(
-        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-        intArrayOf(pal.accent, withAlpha(pal.text2, 160))
-    )
-
     /** Baris saklar. [enabledIf] false = baris diredupkan dan tidak bisa diubah (mis. bergantung pada pengaturan lain). */
     private fun switchRow(label: String, desc: String?, get: () -> Boolean, set: (Boolean) -> Unit, enabledIf: () -> Boolean = { true }) {
         val line = LinearLayout(this).apply {
@@ -311,29 +340,20 @@ class SettingsActivity : Activity() {
             setPadding(0, dpi(12f), 0, dpi(12f))
             minimumHeight = dpi(56f)
         }
-        val sw = Switch(this).apply {
-            isChecked = get()
-            thumbTintList = tint()
-            trackTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(withAlpha(pal.accent, 110), withAlpha(pal.text2, 70))
-            )
-            contentDescription = label
-            setOnCheckedChangeListener { _, v -> if (!syncing) set(v) }
-        }
+        val sw = makeToggle(label, get(), set)
         fun applyEnabled() {
             val on = enabledIf()
             line.alpha = if (on) 1f else 0.4f
             sw.isEnabled = on
             line.isClickable = on
         }
-        bound += { sw.isChecked = get(); applyEnabled() }
+        bound += { sw.checked = get(); applyEnabled() }
         line.addView(titleDesc(label, desc), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dpi(12f) })
         line.addView(sw)
         line.isClickable = true
         line.setOnClickListener { sw.toggle() }
         applyEnabled()
-        row(line)
+        cardRow(line)
     }
 
     private fun seekRow(label: String, min: Int, maxV: Int, unit: String, get: () -> Int, set: (Int) -> Unit, minLabel: String? = null) {
@@ -368,7 +388,7 @@ class SettingsActivity : Activity() {
             seek.progress = v - min
             show(v)
         }
-        row(box)
+        cardRow(box)
     }
 
     /** Pilihan tunggal berupa deretan tombol (mis. Kiri / Tengah / Kanan). [get] = indeks terpilih, -1 bila tidak ada. */
@@ -398,14 +418,15 @@ class SettingsActivity : Activity() {
             val sel = get()
             views.forEachIndexed { i, b ->
                 val on = i == sel
-                b.setTextColor(if (on) pal.onAccent else pal.accent)
-                b.background = roundedBg(if (on) pal.accent else withAlpha(pal.accent, 28), dpi(12f).toFloat())
+                b.setTextColor(if (on) pal.onAccent else pal.text)
+                b.background = roundedBg(if (on) pal.accent else withAlpha(pal.text, 22), dpi(22f).toFloat())      // pil, gaya segmen REX
+                b.text = if (on) "\u2713  " + options[i] else options[i]
             }
         }
         paint()
         bound += { paint() }
         box.addView(line)
-        row(box)
+        cardRow(box)
     }
 
     private fun subheading(t: String) {
@@ -518,9 +539,7 @@ class SettingsActivity : Activity() {
     private fun hub() {
         appBar("ShinKey", back = false)
         text("Keyboard cepat, ringkas, dan privat.")
-        beginCard()
-        val title = linkRow("Aktifkan ShinKey", "x", icon = Icon.KEYBOARD) { statusAction?.invoke() }
-        endCard()
+        val title = linkRow("Aktifkan ShinKey", "x", icon = Icon.KEYBOARD, iconColor = pal.accent) { statusAction?.invoke() }
         statusTitle = title
         statusView = (title.parent as LinearLayout).getChildAt(1) as TextView
         refreshStatus()
@@ -537,9 +556,7 @@ class SettingsActivity : Activity() {
             Triple("privacy", "Privasi & data", "Mode penyamaran, cadangan, hapus data"),
             Triple("about", "Tentang", "Versi dan lisensi")
         )
-        beginCard()
-        for ((id, t, d) in categories) linkRow(t, d, icon = categoryIcon(id)) { open(id) }
-        endCard()
+        for ((id, t, d) in categories) linkRow(t, d, icon = categoryIcon(id), iconColor = categoryColor(id)) { open(id) }
     }
 
     private fun categoryIcon(id: String): Icon = when (id) {
@@ -821,15 +838,8 @@ class SettingsActivity : Activity() {
             arrow("\u25B2", "Naikkan", idx > 0, -1)
             arrow("\u25BC", "Turunkan", idx < ordered.size - 1, 1)
             if (def.removable) {
-                line.addView(Switch(this).apply {
-                    isChecked = ToolbarItems.isVisible(prefs.toolbarHidden, def.id)
-                    thumbTintList = tint()
-                    trackTintList = ColorStateList(
-                        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                        intArrayOf(withAlpha(pal.accent, 110), withAlpha(pal.text2, 70))
-                    )
-                    contentDescription = "Tampilkan ${def.label} di toolbar"
-                    setOnCheckedChangeListener { _, v -> if (!syncing) prefs.toolbarHidden = ToolbarItems.setVisible(prefs.toolbarHidden, def.id, v) }
+                line.addView(makeToggle("Tampilkan ${def.label} di toolbar", ToolbarItems.isVisible(prefs.toolbarHidden, def.id)) { v ->
+                    prefs.toolbarHidden = ToolbarItems.setVisible(prefs.toolbarHidden, def.id, v)
                 })
             } else {
                 line.addView(View(this), LinearLayout.LayoutParams(dpi(52f), 1))      // sejajar dengan baris lain
