@@ -11,8 +11,18 @@ android {
         applicationId = "com.shinvonreinhaver.keyboard"
         minSdk = 24
         targetSdk = 34
-        versionCode = 7
-        versionName = "0.6.1"
+        versionCode = 8
+        versionName = "0.6.2"
+    }
+
+    // Keystore debug tetap (bukan rahasia): tanda tangan stabil agar tiap APK debug dari CI bisa memperbarui yang terpasang.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
