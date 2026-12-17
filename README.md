@@ -29,6 +29,9 @@ Buka aplikasi > "Aktifkan keyboard" > "Pilih keyboard".
 ## Berikutnya
 Kamus yang lebih kaya (mis. KBBI berlisensi terbuka bila ada), swipe dengan model yang dilatih dari gesture nyata, input suara offline, ikon vektor, mode melayang, popup huruf beraksen saat tombol ditahan, urutan toolbar yang bisa diatur.
 
+## Versi 0.6.2: tanda tangan debug tetap
+APK debug kini ditandatangani keystore tetap di repo (`app/debug.keystore`, bukan rahasia), jadi setiap build dari CI bisa memperbarui build sebelumnya tanpa mencopot dulu. Sebelumnya tiap build CI memakai kunci acak berbeda, sehingga pembaruan ditolak Android. Pemasangan pertama dari versi lama (kunci acak) tetap perlu dicopot sekali.
+
 ## Versi 0.6.1: tampilan pengaturan gaya REX
 Layar pengaturan memakai kartu bulat per baris di atas latar abu gelap, saklar Material 3 bercentang, tombol kembali bulat, chip ikon berwarna per kategori (7 ikon vektor baru), dan kolom pencarian di halaman utama. Ditambah 8 tema, serta susunan huruf Colemak DH, Workman, dan Norman. Belum diverifikasi di perangkat; hanya build dan tes lewat CI.
 
