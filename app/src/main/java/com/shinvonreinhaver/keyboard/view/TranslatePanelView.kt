@@ -65,6 +65,10 @@ class TranslatePanelView(
     private var result: String? = null
     private var replaceAll = false
     private var running = false
+    /** Nomor permintaan terjemahan terbaru; balasan dari permintaan lama (bahasa/teks sudah berganti) diabaikan. */
+    private var requestId = 0
+    /** Teks sumber yang menghasilkan [result]; dipakai untuk menolak penggantian bila teks di editor sudah berubah. */
+    private var translatedSource: String? = null
 
     private val srcBtn: TextView
     private val tgtBtn: TextView
@@ -138,18 +142,30 @@ class TranslatePanelView(
         setOnClickListener { onClick() }
     }
 
-    private fun loadSource() {
+    /** Muat teks sumber dari editor dan kosongkan hasil lama. Mengembalikan teks yang dimuat. */
+    private fun loadSource(): String {
         val (text, all) = host.translationSource()
         sourceView.text = if (text.isBlank()) "Tidak ada teks. Ketik atau pilih teks dulu, lalu buka panel ini." else text
         replaceAll = all
+        cancelPending()
         result = null
+        translatedSource = null
         resultView.text = ""
+        return text
+    }
+
+    /** Batalkan terjemahan yang sedang berjalan: balasannya nanti diabaikan dan tombol Terjemah bisa dipakai lagi. */
+    private fun cancelPending() {
+        requestId++
+        running = false
     }
 
     private fun onLangChanged() {
         prefs.trSource = langs[src].code
         prefs.trTarget = langs[tgt].code
+        cancelPending()
         result = null
+        translatedSource = null
         resultView.text = ""
         refresh()
     }
@@ -163,9 +179,7 @@ class TranslatePanelView(
     }
 
     private fun translate() {
-        if (running) return
-        loadSource()
-        val text = host.translationSource().first
+        val text = loadSource()
         if (text.isBlank()) return
         if (src == tgt) {
             resultView.text = "Bahasa sumber dan tujuan sama."
@@ -183,23 +197,27 @@ class TranslatePanelView(
             translatorKey = key
         }
         val tr = translator ?: return
+        val id = ++requestId
         running = true
         resultView.text = "Menyiapkan model bahasa… (pertama kali perlu internet untuk mengunduh model, teks Anda tidak dikirim)"
         refresh()
         tr.downloadModelIfNeeded(DownloadConditions.Builder().build())
             .addOnSuccessListener {
+                if (id != requestId) return@addOnSuccessListener
                 resultView.text = "Menerjemahkan…"
                 tr.translate(text)
                     .addOnSuccessListener { out ->
+                        if (id != requestId) return@addOnSuccessListener
                         running = false
                         result = out
+                        translatedSource = text
                         resultView.text = out
                         refresh()
                     }
-                    .addOnFailureListener { fail("Terjemahan gagal. Coba lagi.") }
+                    .addOnFailureListener { if (id == requestId) fail("Terjemahan gagal. Coba lagi.") }
             }
             .addOnFailureListener {
-                fail("Model bahasa belum bisa diunduh. Periksa koneksi internet lalu coba lagi.")
+                if (id == requestId) fail("Model bahasa belum bisa diunduh. Periksa koneksi internet lalu coba lagi.")
             }
     }
 
@@ -212,11 +230,21 @@ class TranslatePanelView(
 
     private fun commit() {
         val out = result ?: return
+        // teks di editor berubah sejak diterjemahkan: jangan menimpa teks yang berbeda
+        if (host.translationSource().first != translatedSource) {
+            cancelPending()
+            result = null
+            translatedSource = null
+            resultView.text = "Teks di editor sudah berubah. Tekan Terjemah lagi."
+            refresh()
+            return
+        }
         host.commitTranslation(out, replaceAll)
         host.close()
     }
 
     override fun onDetachedFromWindow() {
+        cancelPending()
         translator?.close()
         translator = null
         super.onDetachedFromWindow()
