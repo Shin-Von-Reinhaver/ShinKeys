@@ -45,11 +45,11 @@ data tersebut harus mempertahankan atribusi dan lisensi yang sama. Ini ringkasan
 
 ## Cara memperbarui
 
-```
+```bash
 pip install wordfreq==3.1.1
 # letakkan file .conllu dari repo UniversalDependencies (id_gsd, id_csui, en_ewt) di satu folder
 python3 tools/build_lexicon.py --corpus /folder/conllu --out app/src/main/assets
-```
+```bash
 Tambah kosakata Indonesia sendiri di `tools/extra_id.txt` lalu jalankan ulang skrip.
 
 ## Morfologi Bahasa Indonesia
