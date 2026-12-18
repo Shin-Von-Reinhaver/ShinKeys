@@ -37,7 +37,7 @@ object SettingEffects {
         PrefKeys.USE_BG_IMAGE to visual, PrefKeys.BG_DIM to visual, PrefKeys.KEY_ALPHA to visual,
         PrefKeys.BG_REV to visual,
         PrefKeys.LETTER_LAYOUT to visual, PrefKeys.INCOGNITO to visual, PrefKeys.CLIP_RETENTION to live,
-        PrefKeys.ARROW_KEYS to visual, PrefKeys.EXTENDED_LAYOUT to visual, PrefKeys.EMOJI_KEY to visual,
+        PrefKeys.ARROW_KEYS to visual, PrefKeys.EXTENDED_LAYOUT to visual, PrefKeys.EMOJI_KEY to visual, PrefKeys.LANG_PLACE to visual, PrefKeys.EMOJI_PLACE to visual,
         PrefKeys.ACCENTS to visual, PrefKeys.QUICK_PERIOD to visual, PrefKeys.BIG_TEXT to visual,
         PrefKeys.SHOW_TOOLBAR to visual, PrefKeys.SHOW_SUGGEST_BAR to visual, PrefKeys.SUGGEST_COUNT to setOf(Effect.VISUAL, Effect.SUGGEST),
         PrefKeys.TOOLBAR_ORDER to visual, PrefKeys.HIDE_ON_HW_KEYBOARD to setOf(Effect.WINDOW),
