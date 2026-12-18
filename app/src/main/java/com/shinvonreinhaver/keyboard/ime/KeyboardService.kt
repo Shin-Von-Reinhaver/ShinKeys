@@ -43,9 +43,12 @@ import com.shinvonreinhaver.keyboard.layout.KeyType
 import com.shinvonreinhaver.keyboard.layout.Layer
 import com.shinvonreinhaver.keyboard.settings.SettingsActivity
 import com.shinvonreinhaver.keyboard.lexicon.LanguageData
+import com.shinvonreinhaver.keyboard.suggest.EditTarget
 import com.shinvonreinhaver.keyboard.suggest.EmailSuggester
 import com.shinvonreinhaver.keyboard.suggest.EmojiSuggest
 import com.shinvonreinhaver.keyboard.suggest.Suggestion
+import com.shinvonreinhaver.keyboard.suggest.SuggestionEdit
+import com.shinvonreinhaver.keyboard.suggest.WordContext
 import com.shinvonreinhaver.keyboard.text.TextStyles
 import com.shinvonreinhaver.keyboard.view.ActionsPanelView
 import com.shinvonreinhaver.keyboard.swipe.SwipeKey
@@ -133,6 +136,11 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     private var fieldKind = FieldKind.NORMAL
     private var sensitive = false
     private var suggestions: List<Suggestion> = emptyList()
+
+    // seleksi terakhir yang dilaporkan editor, dan sidik jari teks saat saran terakhir dihitung
+    private var selStart = 0
+    private var selEnd = 0
+    private var suggestionSig: String? = null
     private val recent = ArrayList<String>()
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
@@ -283,10 +291,26 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         layer = if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE ||
             cls == InputType.TYPE_CLASS_DATETIME) Layer.SYMBOLS1 else Layer.LETTERS
         shift = 0
+        selStart = info.initialSelStart
+        selEnd = info.initialSelEnd
+        suggestionSig = null
         showKeyboardPanel()
         applyAll()
         autoCap()
         updateSuggestions()
+    }
+
+    /**
+     * Kursor atau seleksi bisa dipindah dari luar keyboard (mengetuk di editor); saran harus mengikuti teks di sekitar
+     * kursor yang baru. Bila teksnya sama dengan yang baru dihitung (mis. akibat ketikan kita sendiri), tidak dihitung ulang.
+     */
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        selStart = newSelStart
+        selEnd = newSelEnd
+        if (currentInputConnection != null && isInputViewShown) updateSuggestions(onlyIfChanged = true)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -833,6 +857,8 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         lastCorrection = null
         if (sensitive || fieldKind != FieldKind.NORMAL) return
         if (!ic.getSelectedText(0).isNullOrEmpty()) return
+        // kursor di tengah kata: yang ada di depan kursor hanya sebagian kata, jangan dikoreksi
+        if (cursorInsideWord(ic)) return
         val before = ic.getTextBeforeCursor(40, 0)?.toString() ?: return
         val token = tokenRegex.find(before)?.value ?: return
         val word = wordRegex.find(before)?.value ?: return
@@ -949,23 +975,36 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     private val wordRegex = Regex("[\\p{L}']+$")
     private val tokenRegex = Regex("[^\\s]+$")
 
-    private fun updateSuggestions() {
+    private fun updateSuggestions(onlyIfChanged: Boolean = false) {
         val ic = currentInputConnection
         val out = ArrayList<Suggestion>()
         val limit = prefs.suggestCount
         var prefix = ""
         if (ic != null && !sensitive && activePanel == null) {
             val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: ""
-            val token = tokenRegex.find(before)?.value ?: ""
-            val word = wordRegex.find(before)?.value ?: ""
-            if (token == word) prefix = word
+            val after = ic.getTextAfterCursor(SuggestionEdit.AFTER_WINDOW, 0)?.toString() ?: ""
+            val selecting = selStart != selEnd
+            val sig = before + '\u0001' + after + '\u0001' + selecting
+            if (onlyIfChanged && sig == suggestionSig) return
+            suggestionSig = sig
 
-            if (prefs.emailSuggest) {
+            val token = tokenRegex.find(before)?.value ?: ""
+            val ctx = WordContext(before, after)
+            val word = ctx.prefix
+            val suffix = ctx.suffix
+            if (token == word) prefix = word
+            // Saran mengganti kata di sekitar kursor. Tidak ditawarkan saat ada teks terpilih, atau bila sisa kata di
+            // sesudah kursor terlalu panjang untuk dibaca utuh (lebih baik tanpa saran daripada meninggalkan sisa kata).
+            val editing = !selecting && suffix.length < SuggestionEdit.AFTER_WINDOW
+            // kursor menempel pada teks non-spasi berikutnya (mis. di tengah alamat email): token tidak diganti
+            val midToken = after.isNotEmpty() && !after[0].isWhitespace()
+
+            if (editing && !midToken && prefs.emailSuggest) {
                 val wantEmail = fieldKind == FieldKind.EMAIL || token.contains('@') ||
                     (prefs.emailEverywhere && token.length >= 3)
                 if (wantEmail) {
                     emailSuggester.suggest(token, emails.all(), fieldKind == FieldKind.EMAIL, 3).forEach {
-                        out += Suggestion(it, token.length, false, true)
+                        out += Suggestion(it, token.length, false, true, expectBefore = token)
                     }
                 }
             }
@@ -977,33 +1016,40 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
                 out += Suggestion(clip, 0, false, false, "Tempel: " + oneLine.take(18) + if (oneLine.length > 18) "..." else "")
             }
             // pintasan teks yang sedang diketik utuh: tawarkan hasilnya di posisi pertama
-            if (fieldKind == FieldKind.NORMAL && word.isNotEmpty() && token == word) {
-                shortcuts.lookup(word)?.let { out += Suggestion(it, word.length, true, false) }
+            if (editing && fieldKind == FieldKind.NORMAL && word.isNotEmpty() && token == word && suffix.isEmpty()) {
+                shortcuts.lookup(word)?.let { out += Suggestion(it, word.length, true, false, expectBefore = word) }
             }
-            if (out.size < limit && prefs.wordSuggest && fieldKind == FieldKind.NORMAL && !token.contains('@')) {
+            if (editing && out.size < limit && prefs.wordSuggest && fieldKind == FieldKind.NORMAL && !token.contains('@')) {
                 val needSpaceFirst = word.isEmpty() && before.isNotEmpty() && !before.last().isWhitespace()
-                if (!needSpaceFirst) {
+                // kursor di tengah kata yang sudah berupa kata sah: tidak ada yang perlu disarankan
+                val midWordKnown = word.isNotEmpty() && suffix.isNotEmpty() && isKnownWord(word + suffix)
+                if (!needSpaceFirst && !midWordKnown) {
                     val prev = previousWord(before, word.length)
                     val want = limit - out.size
                     // minta lebih banyak lalu buang kata terlarang, supaya slot tetap terisi
-                    data()?.suggester?.suggest(word, words.get(prefs.lang), want + 3, prev)
-                        ?.filterNot { blacklist.contains(it) }?.take(want)?.forEach {
-                            val text = if (word.isEmpty() && prev == "<s>") it.replaceFirstChar { c -> c.uppercase() } else it
-                            out += Suggestion(text, word.length, true, false)
-                        }
+                    val found = data()?.suggester?.suggest(word, words.get(prefs.lang), want + 3, prev)
+                        ?.filterNot { blacklist.contains(it) }?.take(want).orEmpty()
+                    out += SuggestionEdit.wordSuggestions(ctx, found, capitalizeFirst = word.isEmpty() && prev == "<s>")
                 }
             }
             // prediksi emoji untuk kata yang sedang diketik (menggantikan kata itu bila dipilih)
-            if (prefs.emojiSuggest && fieldKind == FieldKind.NORMAL && word.length >= 2 && token == word) {
+            if (editing && prefs.emojiSuggest && fieldKind == FieldKind.NORMAL && word.length >= 2 && token == word && suffix.isEmpty()) {
                 emojiData.suggest(word).firstOrNull()?.let { e ->
                     while (out.size >= limit) out.removeAt(out.size - 1)
-                    out += Suggestion(e, word.length, true, false)
+                    out += Suggestion(e, word.length, true, false, expectBefore = word)
                 }
             }
+        } else {
+            suggestionSig = null
         }
         updateSmartHit(prefix)
         suggestions = out.take(limit)
         showSuggestionTexts(suggestions)
+    }
+
+    private fun isKnownWord(w: String): Boolean {
+        val lw = w.lowercase()
+        return data()?.lexicon?.contains(lw) == true || words.get(prefs.lang).containsKey(lw)
     }
 
     /** "Smart key-hit": beri tahu keyboard huruf mana yang masih bisa melanjutkan kata yang sedang diketik. */
@@ -1027,10 +1073,12 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         val ic = currentInputConnection ?: return
         haptic()
         val isClip = s.display != null
-        ic.beginBatchEdit()
-        if (s.replaceLen > 0) ic.deleteSurroundingText(s.replaceLen, 0)
-        ic.commitText(s.text + if (s.appendSpace && prefs.spaceAfterSuggest) " " else "", 1)
-        ic.endBatchEdit()
+        // Ganti seluruh rentang kata (sebelum dan sesudah kursor). Bila editor sudah berubah sejak saran dibuat,
+        // teks tidak diubah dan saran disegarkan.
+        if (!SuggestionEdit.apply(editTarget(ic), s, prefs.spaceAfterSuggest)) {
+            updateSuggestions()
+            return
+        }
         if (isClip) {
             recentClip = null
             lastBlock = s.text
@@ -1042,9 +1090,29 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         updateSuggestions()
     }
 
+    /** Huruf/apostrof tepat sebelum dan sesudah kursor: kursor ada di tengah kata. */
+    private fun cursorInsideWord(ic: InputConnection): Boolean {
+        val next = ic.getTextAfterCursor(1, 0)?.toString().orEmpty()
+        if (next.isEmpty() || !(next[0].isLetter() || next[0] == '\'')) return false
+        val prev = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+        return prev.isNotEmpty() && (prev[0].isLetter() || prev[0] == '\'')
+    }
+
+    private fun editTarget(ic: InputConnection) = object : EditTarget {
+        override fun textBefore(n: Int) = ic.getTextBeforeCursor(n, 0)?.toString().orEmpty()
+        override fun textAfter(n: Int) = ic.getTextAfterCursor(n, 0)?.toString().orEmpty()
+        override fun hasSelection() = !ic.getSelectedText(0).isNullOrEmpty()
+        override fun finishComposing() { ic.finishComposingText() }
+        override fun beginBatch() { ic.beginBatchEdit() }
+        override fun endBatch() { ic.endBatchEdit() }
+        override fun deleteAround(before: Int, after: Int) { ic.deleteSurroundingText(before, after) }
+        override fun commit(text: String) { ic.commitText(text, 1) }
+    }
+
     /** Pelajari kata atau akun email yang baru selesai diketik (tidak pernah di kolom sandi). */
     private fun learnLastToken(ic: InputConnection) {
         if (sensitive || prefs.incognito) return
+        if (cursorInsideWord(ic)) return          // potongan kata di depan kursor tidak dipelajari
         val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: return
         if (prefs.emailLearn) {
             val t = tokenRegex.find(before)?.value
