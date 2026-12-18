@@ -26,7 +26,14 @@ object LetterArrangement {
 }
 
 /** Tombol tambahan di tata letak: baris panah kecil, panah kiri/kanan di samping spasi, dan tombol emoji. */
-data class LayoutExtras(val arrows: Boolean = false, val extended: Boolean = false, val emojiKey: Boolean = false)
+data class LayoutExtras(
+    val arrows: Boolean = false,
+    val extended: Boolean = false,
+    /** Lama: tombol emoji ditambahkan di kiri. Dipakai hanya bila [emojiPlace] tidak diberikan. */
+    val emojiKey: Boolean = false,
+    val langPlace: Int = QuickPlacement.LEFT,
+    val emojiPlace: Int = if (emojiKey) QuickPlacement.LEFT else QuickPlacement.HIDDEN
+)
 
 object Layouts {
 
@@ -37,25 +44,53 @@ object Layouts {
         "1234567890".map { c(it.toString()) }, 0f, 5
     )
 
+    private const val ARROW_W = 0.85f
+
+    /**
+     * Baris bawah: [kiri] spasi [kanan]. Kiri = tombol lapisan, koma/@, emoji, bahasa, panah; kanan = panah,
+     * tombol tambahan, titik, enter. Tombol bahasa/emoji bisa ditambah di kiri/kanan atau menggantikan koma/titik
+     * ([LayoutExtras.langPlace], [LayoutExtras.emojiPlace]). Lebar kiri dan kanan diseimbangkan oleh [BottomRowBalance]
+     * sehingga spasi selalu tepat di tengah baris.
+     */
     private fun bottomRow(kind: FieldKind, enterIcon: Icon, layerKey: Key, extras: LayoutExtras = LayoutExtras()): Row {
-        val left = when (kind) {
+        val punct = when (kind) {
             FieldKind.EMAIL -> c("@")
             FieldKind.URL -> c("/")
             else -> c(",")
         }
-        // lebar total baris tetap 10 satuan: spasi mengecil saat tombol tambahan dipakai
-        val arrowW = if (extras.emojiKey) 0.75f else 1f
-        val spaceW = 4f - (if (extras.emojiKey) 1f else 0f) - (if (extras.extended) 2f * arrowW else 0f)
+        val (rawLang, rawEmoji) = QuickPlacement.resolve(extras.langPlace, extras.emojiPlace)
+        val langP = QuickPlacement.forField(rawLang, kind)
+        val emojiP = QuickPlacement.forField(rawEmoji, kind)
+        val lang = Key("", KeyType.GLOBE, null, 1f, special = true, icon = Icon.GLOBE)
+        val emoji = Key("", KeyType.EMOJI, null, 1f, special = true, icon = Icon.EMOJI)
+
+        val left = ArrayList<Key>()
+        left += layerKey
+        left += when {
+            langP == QuickPlacement.REPLACE_COMMA -> lang
+            emojiP == QuickPlacement.REPLACE_COMMA -> emoji
+            else -> punct
+        }
+        if (emojiP == QuickPlacement.LEFT) left += emoji
+        if (langP == QuickPlacement.LEFT) left += lang
+        if (extras.extended) left += Key("", KeyType.ARROW_LEFT, null, ARROW_W, special = true, icon = Icon.ARROW_LEFT)
+
+        val right = ArrayList<Key>()
+        if (extras.extended) right += Key("", KeyType.ARROW_RIGHT, null, ARROW_W, special = true, icon = Icon.ARROW_RIGHT)
+        if (emojiP == QuickPlacement.RIGHT) right += emoji
+        if (langP == QuickPlacement.RIGHT) right += lang
+        right += when {
+            langP == QuickPlacement.REPLACE_PERIOD -> lang
+            emojiP == QuickPlacement.REPLACE_PERIOD -> emoji
+            else -> c(".")
+        }
+        right += Key("", KeyType.ENTER, null, 1.5f, special = true, icon = enterIcon)
+
+        val bal = BottomRowBalance.balance(left.map { it.weight }, right.map { it.weight })
         val keys = ArrayList<Key>()
-        keys += layerKey
-        keys += left
-        if (extras.emojiKey) keys += Key("", KeyType.EMOJI, null, 1f, special = true, icon = Icon.EMOJI)
-        keys += Key("", KeyType.GLOBE, null, 1f, special = true, icon = Icon.GLOBE)
-        if (extras.extended) keys += Key("", KeyType.ARROW_LEFT, null, arrowW, special = true, icon = Icon.ARROW_LEFT)
-        keys += Key(" ", KeyType.SPACE, null, spaceW.coerceAtLeast(1.5f))
-        if (extras.extended) keys += Key("", KeyType.ARROW_RIGHT, null, arrowW, special = true, icon = Icon.ARROW_RIGHT)
-        keys += c(".")
-        keys += Key("", KeyType.ENTER, null, 1.5f, special = true, icon = enterIcon)
+        left.forEachIndexed { i, k -> keys += k.copy(weight = bal.left[i]) }
+        keys += Key(" ", KeyType.SPACE, null, bal.space)
+        right.forEachIndexed { i, k -> keys += k.copy(weight = bal.right[i]) }
         return Row(keys)
     }
 

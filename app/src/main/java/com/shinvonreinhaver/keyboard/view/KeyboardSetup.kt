@@ -37,7 +37,7 @@ object KeyboardSetup {
         fontScale = prefs.fontScale / 100f * (if (prefs.bigText) 1.2f else 1f)
     )
 
-    fun extras(prefs: Prefs) = LayoutExtras(prefs.arrowKeys, prefs.extendedLayout, prefs.emojiKey)
+    fun extras(prefs: Prefs) = LayoutExtras(prefs.arrowKeys, prefs.extendedLayout, prefs.emojiKey, prefs.langPlace, prefs.emojiPlace)
 
     fun layout(prefs: Prefs, layer: Layer, kind: FieldKind, enterIcon: Icon): Layout = when (layer) {
         Layer.LETTERS -> Layouts.letters(kind, prefs.numberRow, enterIcon, prefs.letterLayout, extras(prefs))

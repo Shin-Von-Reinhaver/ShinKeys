@@ -44,6 +44,7 @@ import com.shinvonreinhaver.keyboard.data.ToolbarItems
 import com.shinvonreinhaver.keyboard.data.WordStore
 import com.shinvonreinhaver.keyboard.layout.KeyboardMetrics
 import com.shinvonreinhaver.keyboard.layout.LetterArrangement
+import com.shinvonreinhaver.keyboard.layout.QuickPlacement
 import com.shinvonreinhaver.keyboard.theme.BackgroundCache
 import com.shinvonreinhaver.keyboard.theme.Themes
 import com.shinvonreinhaver.keyboard.view.Icon
@@ -765,7 +766,7 @@ class SettingsActivity : Activity() {
         switchRow("Baris angka", "Selalu tampilkan baris angka di bagian atas keyboard Anda", { prefs.numberRow }, { prefs.numberRow = it })
         switchRow("Tombol panah", "Menampilkan baris tombol panah di bawah keyboard", { prefs.arrowKeys }, { prefs.arrowKeys = it })
         switchRow("Tata letak diperluas", "Menampilkan tombol panah kiri dan kanan di samping spasi", { prefs.extendedLayout }, { prefs.extendedLayout = it })
-        switchRow("Tombol emoji khusus", "Tampilkan tombol emoji di baris bawah keyboard", { prefs.emojiKey }, { prefs.emojiKey = it })
+        quickKeyRows()
         chooseRow("Susunan huruf", LetterArrangement.names, { prefs.letterLayout }, { prefs.letterLayout = it })
         switchRow("Simbol tekan lama", "Selalu tampilkan simbol tekan lama pada keyboard", { prefs.hints }, { prefs.hints = it })
         switchRow("Karakter beraksen", "Tekan lama untuk melihat semua aksen yang tersedia", { prefs.accents }, { prefs.accents = it })
@@ -779,6 +780,35 @@ class SettingsActivity : Activity() {
         switchRow("Keyboard terpisah", "Bagi keyboard menjadi kiri dan kanan agar nyaman dengan dua ibu jari", { prefs.splitMode }, { prefs.splitMode = it })
         switchRow("Split otomatis di layar lebar", "Aktifkan sendiri di tablet atau layar lebar", { prefs.autoSplit }, { prefs.autoSplit = it })
         seekRow("Lebar celah", 4, 30, "%", { prefs.splitGap }, { prefs.splitGap = it })
+    }
+
+    /**
+     * Penempatan tombol Bahasa dan Emoji di baris bawah. Tombol bisa ditambah di kiri/kanan spasi atau menggantikan
+     * koma/titik. Dua tombol tidak boleh mengganti tempat yang sama: bila bentrok, tombol yang dipilih lebih dulu
+     * dipindah ke kiri spasi dan pengguna diberi tahu (pilihan tidak diam-diam dibuang).
+     */
+    private fun quickKeyRows() {
+        fun isReplace(p: Int) = p == QuickPlacement.REPLACE_COMMA || p == QuickPlacement.REPLACE_PERIOD
+        chooseRow("Tombol bahasa", QuickPlacement.names, { prefs.langPlace }) { p ->
+            if (isReplace(p) && prefs.emojiPlace == p) {
+                prefs.emojiPlace = QuickPlacement.LEFT
+                Toast.makeText(this, "Tombol emoji dipindah ke kiri spasi karena tempatnya dipakai tombol bahasa", Toast.LENGTH_LONG).show()
+            }
+            prefs.langPlace = p
+        }
+        chooseRow("Tombol emoji", QuickPlacement.names, { prefs.emojiPlace }) { p ->
+            if (isReplace(p) && prefs.langPlace == p) {
+                prefs.langPlace = QuickPlacement.LEFT
+                Toast.makeText(this, "Tombol bahasa dipindah ke kiri spasi karena tempatnya dipakai tombol emoji", Toast.LENGTH_LONG).show()
+            }
+            prefs.emojiPlace = p
+        }
+        row(TextView(this).apply {
+            text = "Spasi selalu di tengah baris. \"Ganti\" memakai tempat koma/titik tanpa menyempitkan spasi (di kolom email/URL koma tidak diganti). Tanpa tombol bahasa, pilih keyboard lain lewat ikon pemilih keyboard Android."
+            textSize = 12f
+            setTextColor(pal.text2)
+            setPadding(0, dpi(4f), 0, dpi(8f))
+        })
     }
 
     private fun addPreview() {
@@ -935,7 +965,7 @@ class SettingsActivity : Activity() {
     private fun emojiPage() {
         appBar("Emoji")
         switchRow("Prediksi emoji", "Emoji akan disarankan pada bilah prediksi", { prefs.emojiSuggest }, { prefs.emojiSuggest = it })
-        switchRow("Tombol emoji khusus", "Tampilkan tombol emoji khusus di keyboard", { prefs.emojiKey }, { prefs.emojiKey = it })
+        quickKeyRows()
     }
 
     private fun voicePage() {

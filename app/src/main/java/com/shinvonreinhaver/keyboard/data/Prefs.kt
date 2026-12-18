@@ -68,7 +68,13 @@ class Prefs(context: Context) {
     var letterLayout by intPref(K.LETTER_LAYOUT, 0, 0, 6)    // 0 QWERTY, 1 QWERTZ, 2 AZERTY, 3 Colemak, 4 Colemak DH, 5 Workman, 6 Norman
     var arrowKeys by boolPref(K.ARROW_KEYS, false)           // baris panah kecil di bawah keyboard
     var extendedLayout by boolPref(K.EXTENDED_LAYOUT, false) // panah kiri/kanan di samping spasi
-    var emojiKey by boolPref(K.EMOJI_KEY, false)             // tombol emoji khusus di baris bawah
+    var emojiKey by boolPref(K.EMOJI_KEY, false)             // lama: tombol emoji khusus di baris bawah (dipakai sebagai nilai awal emojiPlace)
+    /** Penempatan tombol bahasa di baris bawah (lihat QuickPlacement); bawaan: di kiri spasi. */
+    var langPlace by intPref(K.LANG_PLACE, 1, 0, 4)
+    /** Penempatan tombol emoji. Sebelum pernah diatur mengikuti pengaturan lama [emojiKey]. */
+    var emojiPlace: Int
+        get() = if (sp.contains(K.EMOJI_PLACE)) sp.getInt(K.EMOJI_PLACE, 0).coerceIn(0, 4) else (if (emojiKey) 1 else 0)
+        set(value) { sp.edit().putInt(K.EMOJI_PLACE, value.coerceIn(0, 4)).apply() }
     var accents by boolPref(K.ACCENTS, true)                 // tahan huruf untuk karakter beraksen
     var quickPeriod by boolPref(K.QUICK_PERIOD, true)        // tahan titik/koma untuk tanda baca lain
     var bigText by boolPref(K.BIG_TEXT, false)               // teks tombol lebih besar
