@@ -24,7 +24,9 @@ import com.shinvonreinhaver.keyboard.theme.Themes
 class TranslatePanelView(
     context: Context,
     private val host: Host,
-    private val prefs: Prefs
+    private val prefs: Prefs,
+    /** Mode strip: tanpa header, dipasang di atas keyboard yang tetap terlihat; teks sumber mengikuti editor saat mengetik. */
+    private val compact: Boolean = false
 ) : LinearLayout(context) {
 
     interface Host {
@@ -69,6 +71,8 @@ class TranslatePanelView(
     private var requestId = 0
     /** Teks sumber yang menghasilkan [result]; dipakai untuk menolak penggantian bila teks di editor sudah berubah. */
     private var translatedSource: String? = null
+    /** Teks editor yang sedang ditampilkan sebagai sumber. */
+    private var loadedSource: String? = null
 
     private val srcBtn: TextView
     private val tgtBtn: TextView
@@ -90,7 +94,7 @@ class TranslatePanelView(
         val pad = context.dpi(4f)
         setPadding(pad, 0, pad, pad)
 
-        addView(PanelUi.header(context, t, "Terjemahan", { host.close() }), PanelUi.headerLp(context))
+        if (!compact) addView(PanelUi.header(context, t, "Terjemahan", { host.close() }), PanelUi.headerLp(context))
 
         // pilihan bahasa: [sumber] <-> [tujuan]
         val langBar = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -107,6 +111,16 @@ class TranslatePanelView(
         langBar.addView(srcBtn, LayoutParams(0, context.dpi(36f), 1f).apply { setMargins(context.dpi(4f), 0, 0, 0) })
         langBar.addView(swap, LayoutParams(context.dpi(44f), context.dpi(36f)))
         langBar.addView(tgtBtn, LayoutParams(0, context.dpi(36f), 1f).apply { setMargins(0, 0, context.dpi(4f), 0) })
+        if (compact) {
+            langBar.addView(IconView(context).apply {
+                icon = Icon.CLOSE
+                tint = t.text
+                pressedColor = withAlpha(t.text, 30)
+                iconDp = 18f
+                contentDescription = "Tutup terjemahan"
+                setOnClickListener { host.close() }
+            }, LayoutParams(context.dpi(40f), context.dpi(36f)))
+        }
         addView(langBar, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dpi(40f)))
 
         sourceView = TextView(context).apply {
@@ -155,6 +169,17 @@ class TranslatePanelView(
         setOnClickListener { onClick() }
     }
 
+    /**
+     * Dipanggil layanan saat isi atau kursor editor berubah (mode strip): teks sumber dimuat ulang dan hasil lama dibuang,
+     * supaya hasil yang tampil selalu sesuai teks yang sedang ada di editor.
+     */
+    fun onEditorChanged() {
+        if (picker.visibility == VISIBLE) return
+        if (host.translationSource().first == loadedSource) return   // tidak ada perubahan teks (mis. hanya kursor): jangan batalkan terjemahan yang berjalan
+        loadSource()
+        refresh()
+    }
+
     /** Muat teks sumber dari editor dan kosongkan hasil lama. Mengembalikan teks yang dimuat. */
     private fun loadSource(): String {
         val (text, all) = host.translationSource()
@@ -163,6 +188,7 @@ class TranslatePanelView(
         cancelPending()
         result = null
         translatedSource = null
+        loadedSource = text
         resultView.text = ""
         return text
     }

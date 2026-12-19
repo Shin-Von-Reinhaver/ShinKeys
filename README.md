@@ -29,16 +29,16 @@ Buka aplikasi > "Aktifkan keyboard" > "Pilih keyboard".
 ## Berikutnya
 Kamus yang lebih kaya (mis. KBBI berlisensi terbuka bila ada), swipe dengan model yang dilatih dari gesture nyata, input suara offline, ikon vektor, mode melayang, popup huruf beraksen saat tombol ditahan, urutan toolbar yang bisa diatur.
 
-## Versi 0.6.3: perbaikan input, baris bawah, clipboard, terjemah
+## Versi 0.6.4 (sebelumnya 0.6.3): perbaikan input, baris bawah, clipboard, terjemah
 
 - **Saran kata di tengah kata**: memilih saran saat kursor di tengah kata (`mema|jin`) kini mengganti seluruh kata (`memakan|`), bukan hanya bagian sebelum kursor. Saran yang sudah basi (kursor pindah, ada ketikan baru, teks terpilih) tidak diterapkan; menggeser kursor dengan mengetuk editor menyegarkan saran. Koreksi otomatis dan pembelajaran kata tidak berjalan di tengah kata.
 - **Baris bawah**: spasi selalu tepat di tengah. Tombol bahasa dan emoji bisa disembunyikan, ditambah di kiri/kanan spasi, atau menggantikan koma/titik (Pengaturan, tombol bahasa dan emoji). Di kolom email/URL tombol `@` dan `/` dipertahankan.
 - **Clipboard**: bagian Disematkan/Terbaru, hapus per klip, pratinjau klip panjang, "Hapus semua" meminta ketukan kedua. Tetap satu penyimpanan di perangkat.
-- **Terjemah**: pemilih bahasa berdaftar, tombol Salin; balasan lama diabaikan saat bahasa/teks berganti; "Pakai hasil" tidak menimpa teks yang sudah berubah.
+- **Terjemah**: kini berupa strip di atas keyboard yang tetap terlihat, jadi teks sumber diedit dengan mengetik di editor (strip mengikuti perubahan teks). Pemilih bahasa berdaftar, tombol Salin; balasan lama diabaikan saat bahasa/teks berganti; "Pakai hasil" tidak menimpa teks yang sudah berubah. Tidak tersedia di kolom sandi.
 - **Latar**: pengaturan "Kepekatan latar" (30-100%). Seberapa jelas isi aplikasi di belakang keyboard terlihat bergantung pada aplikasi dan perangkat.
 - **Teks panjang**: pemeriksaan ada-tidaknya teks terpilih tidak lagi menyalin seluruh teks terpilih.
 
-Status verifikasi: tes unit dan build APK dijalankan di CI; tampilan belum diverifikasi di perangkat fisik. Belum ada: kolom masukan yang bisa diedit di panel Terjemah, pencarian bahasa/klip, dan pengukuran lag teks panjang di perangkat.
+Status verifikasi: tes unit dan build APK dijalankan di CI; tampilan belum diverifikasi di perangkat fisik. Belum ada: pencarian bahasa/klip (panel menggantikan keyboard sehingga tidak ada tempat mengetik), dan pengukuran lag teks panjang di perangkat.
 
 ## Versi 0.6.2: tanda tangan debug tetap
 APK debug kini ditandatangani keystore tetap di repo (`app/debug.keystore`, bukan rahasia), jadi setiap build dari CI bisa memperbarui build sebelumnya tanpa mencopot dulu. Sebelumnya tiap build CI memakai kunci acak berbeda, sehingga pembaruan ditolak Android. Pemasangan pertama dari versi lama (kunci acak) tetap perlu dicopot sekali.

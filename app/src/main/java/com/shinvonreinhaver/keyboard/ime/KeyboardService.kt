@@ -71,6 +71,9 @@ import com.shinvonreinhaver.keyboard.view.dpi
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
+/** Tinggi strip terjemahan di atas keyboard (dp). */
+private const val STRIP_DP = 176f
+
 class KeyboardService : InputMethodService(), KeyboardView.Listener,
     EditPanelView.Host, EmojiPanelView.Host, ClipboardPanelView.Host, TranslatePanelView.Host,
     ResizeOverlayView.Host, ActionsPanelView.Host {
@@ -141,6 +144,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     private var selStart = 0
     private var selEnd = 0
     private var suggestionSig: String? = null
+    private var translateStrip: TranslatePanelView? = null
     private val recent = ArrayList<String>()
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
@@ -294,6 +298,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         selStart = info.initialSelStart
         selEnd = info.initialSelEnd
         suggestionSig = null
+        closeTranslateStrip()
         showKeyboardPanel()
         applyAll()
         autoCap()
@@ -310,6 +315,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         selStart = newSelStart
         selEnd = newSelEnd
+        translateStrip?.onEditorChanged()
         if (currentInputConnection != null && isInputViewShown) updateSuggestions(onlyIfChanged = true)
     }
 
@@ -367,6 +373,8 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
             KeyboardSetup.style(this, prefs, theme),
             layer == Layer.LETTERS, shift, KeyboardSetup.spaceLabel(prefs)
         )
+        // strip terjemahan ikut tema/pengaturan baru; dibangun ulang (kembali memuat teks sumber dari editor)
+        if (translateStrip != null) { closeTranslateStrip(); openTranslateStrip() }
     }
 
     private fun refreshKeyboard() = applyAll()
@@ -410,7 +418,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
             ToolItem("selectall", Icon.SELECT_ALL, "Pilih semua", false) { selectAll() },
             ToolItem("clipboard", Icon.CLIPBOARD, "Papan klip", false) { showPanel { ClipboardPanelView(this, this, clips) } },
             ToolItem("edit", Icon.EDIT, "Editor teks", false) { showPanel { EditPanelView(this, this) } },
-            ToolItem("translate", Icon.TRANSLATE, "Terjemahkan", false) { showPanel { TranslatePanelView(this, this, prefs) } },
+            ToolItem("translate", Icon.TRANSLATE, "Terjemahkan", translateStrip != null) { toggleTranslateStrip() },
             ToolItem("undo", Icon.UNDO, "Urungkan", false) { sendCtrl(KeyEvent.KEYCODE_Z, false) },
             ToolItem("redo", Icon.REDO, "Ulangi", false) { sendCtrl(KeyEvent.KEYCODE_Z, true) },
             ToolItem("copy", Icon.COPY, "Salin", false) { copy() },
@@ -601,6 +609,34 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         activePanel = panel
     }
 
+    /**
+     * Terjemahan tampil sebagai strip di atas keyboard (keyboard tetap terlihat): teks sumber diedit langsung dengan
+     * mengetik di editor, dan strip mengikutinya. Tidak tersedia di kolom sandi/sensitif.
+     */
+    private fun toggleTranslateStrip() {
+        if (translateStrip != null) { closeTranslateStrip(); return }
+        if (sensitive) { toast("Terjemahan tidak tersedia di kolom sandi"); return }
+        openTranslateStrip()
+    }
+
+    private fun openTranslateStrip() {
+        val r = root ?: return
+        val c = container ?: return
+        closeTranslateStrip()
+        showKeyboardPanel()
+        val strip = TranslatePanelView(this, this, prefs, compact = true)
+        r.addView(strip, r.indexOfChild(c), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(STRIP_DP)))
+        translateStrip = strip
+        rebuildToolbar()
+    }
+
+    private fun closeTranslateStrip() {
+        val strip = translateStrip ?: return
+        translateStrip = null
+        (strip.parent as? ViewGroup)?.removeView(strip)
+        rebuildToolbar()
+    }
+
     private fun showKeyboardPanel() {
         val c = container ?: return
         val kv = keyboardView ?: return
@@ -615,6 +651,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     override fun gridRows(): Float = KeyboardSetup.rows(prefs)
 
     override fun close() {
+        closeTranslateStrip()
         showKeyboardPanel()
         updateSuggestions()
     }
