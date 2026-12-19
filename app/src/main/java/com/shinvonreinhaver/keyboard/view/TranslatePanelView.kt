@@ -76,6 +76,11 @@ class TranslatePanelView(
     private val resultView: TextView
     private val goBtn: TextView
     private val replaceBtn: TextView
+    private val copyBtn: TextView
+    private val picker: ScrollView
+    private val pickerList: LinearLayout
+    private val resultScroll: ScrollView
+    private val actionBar: LinearLayout
 
     private fun indexOf(code: String, fallback: Int) = langs.indexOfFirst { it.code == code }.let { if (it < 0) fallback else it }
 
@@ -89,8 +94,8 @@ class TranslatePanelView(
 
         // pilihan bahasa: [sumber] <-> [tujuan]
         val langBar = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        srcBtn = chip("Bahasa sumber") { src = (src + 1) % langs.size; onLangChanged() }
-        tgtBtn = chip("Bahasa tujuan") { tgt = (tgt + 1) % langs.size; onLangChanged() }
+        srcBtn = chip("Pilih bahasa sumber") { showPicker(forSource = true) }
+        tgtBtn = chip("Pilih bahasa tujuan") { showPicker(forSource = false) }
         val swap = IconView(context).apply {
             icon = Icon.SWAP
             tint = t.text
@@ -115,15 +120,23 @@ class TranslatePanelView(
             setCappedSp(16f); setTextColor(t.text)
             setPadding(context.dpi(10f), context.dpi(6f), context.dpi(10f), context.dpi(6f))
         }
-        val scroll = ScrollView(context).apply { addView(resultView) }
-        addView(scroll, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        resultScroll = ScrollView(context).apply { addView(resultView) }
+        addView(resultScroll, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        val bar = LinearLayout(context)
+        // daftar bahasa (menggantikan isi panel saat memilih bahasa)
+        pickerList = LinearLayout(context).apply { orientation = VERTICAL }
+        picker = ScrollView(context).apply { addView(pickerList); visibility = GONE }
+        addView(picker, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        actionBar = LinearLayout(context)
+        val bar = actionBar
         goBtn = PanelUi.button(context, t, "Terjemahkan", primary = true) { translate() }
         replaceBtn = PanelUi.button(context, t, "Pakai hasil") { commit() }
+        copyBtn = PanelUi.button(context, t, "Salin") { copyResult() }
         val m = context.dpi(3f)
         bar.addView(goBtn, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f).apply { setMargins(m, m, m, m) })
         bar.addView(replaceBtn, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(m, m, m, m) })
+        bar.addView(copyBtn, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.8f).apply { setMargins(m, m, m, m) })
         addView(bar, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dpi(44f)))
 
         loadSource()
@@ -175,6 +188,8 @@ class TranslatePanelView(
         tgtBtn.text = langs[tgt].name
         replaceBtn.alpha = if (result != null) 1f else 0.4f
         replaceBtn.isClickable = result != null
+        copyBtn.alpha = if (result != null) 1f else 0.4f
+        copyBtn.isClickable = result != null
         goBtn.alpha = if (running) 0.5f else 1f
     }
 
@@ -219,6 +234,65 @@ class TranslatePanelView(
             .addOnFailureListener {
                 if (id == requestId) fail("Model bahasa belum bisa diunduh. Periksa koneksi internet lalu coba lagi.")
             }
+    }
+
+    /** Tampilkan daftar bahasa (urut abjad); memilih bahasa yang sama dengan sisi lawan menukar keduanya, bukan menduplikasi. */
+    private fun showPicker(forSource: Boolean) {
+        val t = host.theme
+        pickerList.removeAllViews()
+        pickerList.addView(TextView(context).apply {
+            text = if (forSource) "Bahasa sumber (ketuk untuk memilih)" else "Bahasa tujuan (ketuk untuk memilih)"
+            setCappedSp(12f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(t.hint)
+            setPadding(context.dpi(12f), context.dpi(6f), context.dpi(12f), context.dpi(4f))
+        })
+        val current = if (forSource) src else tgt
+        for (i in langs.indices.sortedBy { langs[it].name }) {
+            pickerList.addView(TextView(context).apply {
+                text = langs[i].name + if (i == current) "  \u2713" else ""
+                setCappedSp(15f)
+                typeface = if (i == current) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+                setTextColor(if (i == current) t.accent else t.text)
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = context.dpi(42f)
+                setPadding(context.dpi(14f), 0, context.dpi(14f), 0)
+                background = PanelUi.keyBg(context, t.key, Themes.mix(t.key, t.accent, 0.4f))
+                isClickable = true
+                isFocusable = true
+                contentDescription = langs[i].name + if (i == current) ", dipilih" else ""
+                setOnClickListener {
+                    val other = if (forSource) tgt else src
+                    if (i == other) { if (forSource) tgt = current else src = current }
+                    if (forSource) src = i else tgt = i
+                    hidePicker()
+                    onLangChanged()
+                }
+            }, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(context.dpi(6f), context.dpi(2f), context.dpi(6f), context.dpi(2f))
+            })
+        }
+        pickerList.addView(PanelUi.button(context, t, "Batal") { hidePicker() }, LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, context.dpi(40f)).apply { setMargins(context.dpi(6f), context.dpi(6f), context.dpi(6f), context.dpi(6f)) })
+        sourceView.visibility = GONE
+        resultScroll.visibility = GONE
+        actionBar.visibility = GONE
+        picker.visibility = VISIBLE
+        picker.scrollTo(0, 0)
+    }
+
+    private fun hidePicker() {
+        picker.visibility = GONE
+        sourceView.visibility = VISIBLE
+        resultScroll.visibility = VISIBLE
+        actionBar.visibility = VISIBLE
+    }
+
+    private fun copyResult() {
+        val out = result ?: return
+        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("Terjemahan", out))
+        android.widget.Toast.makeText(context, "Hasil terjemahan disalin", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun fail(msg: String) {
