@@ -856,7 +856,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     private fun tryAutoCorrect(ic: InputConnection, trailing: String) {
         lastCorrection = null
         if (sensitive || fieldKind != FieldKind.NORMAL) return
-        if (!ic.getSelectedText(0).isNullOrEmpty()) return
+        if (selectionActive(ic)) return
         // kursor di tengah kata: yang ada di depan kursor hanya sebagian kata, jangan dikoreksi
         if (cursorInsideWord(ic)) return
         val before = ic.getTextBeforeCursor(40, 0)?.toString() ?: return
@@ -1101,7 +1101,7 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
     private fun editTarget(ic: InputConnection) = object : EditTarget {
         override fun textBefore(n: Int) = ic.getTextBeforeCursor(n, 0)?.toString().orEmpty()
         override fun textAfter(n: Int) = ic.getTextAfterCursor(n, 0)?.toString().orEmpty()
-        override fun hasSelection() = !ic.getSelectedText(0).isNullOrEmpty()
+        override fun hasSelection() = selectionActive(ic)
         override fun finishComposing() { ic.finishComposingText() }
         override fun beginBatch() { ic.beginBatchEdit() }
         override fun endBatch() { ic.endBatchEdit() }
@@ -1193,8 +1193,15 @@ class KeyboardService : InputMethodService(), KeyboardView.Listener,
         android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
     }
 
-    override fun hasSelection(): Boolean =
-        currentInputConnection?.getSelectedText(0)?.isNotEmpty() == true
+    override fun hasSelection(): Boolean = currentInputConnection?.let { selectionActive(it) } == true
+
+    /**
+     * Ada teks terpilih? Memakai posisi seleksi yang dilaporkan editor lebih dulu: getSelectedText menyalin SELURUH
+     * teks terpilih lewat IPC, mahal bila yang dipilih satu dokumen panjang. Bila laporan menyatakan tidak ada seleksi,
+     * dicek sekali lagi lewat IPC (murah saat memang kosong) untuk editor yang jarang melapor.
+     */
+    private fun selectionActive(ic: InputConnection): Boolean =
+        selStart != selEnd || !ic.getSelectedText(0).isNullOrEmpty()
 
     override fun hasClip(): Boolean = try {
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).hasPrimaryClip()
