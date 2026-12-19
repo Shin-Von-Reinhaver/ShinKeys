@@ -276,15 +276,19 @@ class BackgroundDrawable(
     private val color: Int,
     private val bitmap: Bitmap?,
     private val dimPercent: Int,
-    private val colorEnd: Int? = null
+    private val colorEnd: Int? = null,
+    /** Kepekatan seluruh latar (warna, gradien, foto) 30..100; di bawah 100 latar menjadi tembus pandang. */
+    private val opacityPct: Int = 100
 ) : Drawable() {
+    private val a = opacityPct.coerceIn(0, 100)
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     override fun draw(canvas: Canvas) {
         val b = bounds
-        paint.color = color
+        paint.color = ColorAlpha.scale(color, a)
         if (colorEnd != null && b.height() > 0) {
-            paint.shader = android.graphics.LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(), color, colorEnd, android.graphics.Shader.TileMode.CLAMP)
+            paint.shader = android.graphics.LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(), ColorAlpha.scale(color, a), ColorAlpha.scale(colorEnd, a), android.graphics.Shader.TileMode.CLAMP)
             canvas.drawRect(b, paint)
             paint.shader = null
         } else {
@@ -298,14 +302,14 @@ class BackgroundDrawable(
         val sx = (bmp.width - sw) / 2f
         val sy = (bmp.height - sh) / 2f
         val src = Rect(sx.toInt(), sy.toInt(), (sx + sw).toInt(), (sy + sh).toInt())
-        paint.color = Color.WHITE
+        paint.color = ColorAlpha.scale(Color.WHITE, a)
         canvas.drawBitmap(bmp, src, b, paint)
-        paint.color = Color.argb((dimPercent.coerceIn(0, 100) * 255) / 100, 0, 0, 0)
+        paint.color = ColorAlpha.scale(Color.argb((dimPercent.coerceIn(0, 100) * 255) / 100, 0, 0, 0), a)
         canvas.drawRect(b, paint)
     }
 
     override fun setAlpha(alpha: Int) {}
     override fun setColorFilter(colorFilter: ColorFilter?) {}
     @Suppress("OVERRIDE_DEPRECATION")
-    override fun getOpacity(): Int = PixelFormat.OPAQUE
+    override fun getOpacity(): Int = if (a >= 100) PixelFormat.OPAQUE else PixelFormat.TRANSLUCENT
 }

@@ -23,7 +23,7 @@ object SettingsBackup {
         K.SWIPE_TYPING to Kind.BOOL, K.EMAIL_SUGGEST to Kind.BOOL, K.EMAIL_LEARN to Kind.BOOL,
         K.EMAIL_EVERYWHERE to Kind.BOOL,
         K.THEME_INDEX to Kind.INT, K.CUSTOM_BG to Kind.STR, K.CUSTOM_KEY to Kind.STR, K.CUSTOM_TEXT to Kind.STR,
-        K.CUSTOM_ACCENT to Kind.STR, K.USE_BG_IMAGE to Kind.BOOL, K.BG_DIM to Kind.INT, K.KEY_ALPHA to Kind.INT,
+        K.CUSTOM_ACCENT to Kind.STR, K.USE_BG_IMAGE to Kind.BOOL, K.BG_DIM to Kind.INT, K.KEY_ALPHA to Kind.INT, K.BG_OPACITY to Kind.INT,
         K.BG_REV to Kind.INT,
         K.LETTER_LAYOUT to Kind.INT, K.INCOGNITO to Kind.BOOL, K.CLIP_RETENTION to Kind.INT,
         K.ARROW_KEYS to Kind.BOOL, K.EXTENDED_LAYOUT to Kind.BOOL, K.EMOJI_KEY to Kind.BOOL, K.LANG_PLACE to Kind.INT, K.EMOJI_PLACE to Kind.INT, K.ACCENTS to Kind.BOOL,

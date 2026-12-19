@@ -154,6 +154,7 @@ class Prefs(context: Context) {
     var useBgImage by boolPref(K.USE_BG_IMAGE, false)
     var bgDim by intPref(K.BG_DIM, 35, 0, 100)               // 0..100
     var keyAlpha by intPref(K.KEY_ALPHA, 85, 10, 100)        // 10..100
+    var bgOpacity by intPref(K.BG_OPACITY, 100, 30, 100)      // kepekatan latar keyboard, 30..100 (100 = tidak tembus pandang)
     var bgRev by intPref(K.BG_REV, 0)
 
     /** Tandai foto latar berubah; perubahan nilai ini memicu keyboard memuat ulang gambar. */

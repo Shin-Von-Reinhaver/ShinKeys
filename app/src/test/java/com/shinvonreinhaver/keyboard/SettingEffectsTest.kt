@@ -40,7 +40,7 @@ class SettingEffectsTest {
         for (k in listOf(
             PrefKeys.KEY_HEIGHT, PrefKeys.KB_WIDTH_PCT, PrefKeys.KB_ALIGN, PrefKeys.BOTTOM_OFFSET, PrefKeys.FONT_SCALE,
             PrefKeys.KEY_CORNER, PrefKeys.KEY_GAP_H, PrefKeys.KEY_GAP_V, PrefKeys.KEY_LIP, PrefKeys.SPLIT,
-            PrefKeys.SPLIT_GAP, PrefKeys.NUMBER_ROW, PrefKeys.HINTS, PrefKeys.KEY_ALPHA, PrefKeys.BG_DIM,
+            PrefKeys.SPLIT_GAP, PrefKeys.NUMBER_ROW, PrefKeys.HINTS, PrefKeys.KEY_ALPHA, PrefKeys.BG_DIM, PrefKeys.BG_OPACITY, PrefKeys.LANG_PLACE, PrefKeys.EMOJI_PLACE,
             PrefKeys.USE_BG_IMAGE, PrefKeys.BG_REV, PrefKeys.SWIPE_TYPING
         )) assertTrue("$k harus memicu VISUAL", Effect.VISUAL in SettingEffects.effectsOf(listOf(k)))
     }

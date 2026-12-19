@@ -34,7 +34,7 @@ object SettingEffects {
         PrefKeys.EMAIL_SUGGEST to suggest, PrefKeys.EMAIL_LEARN to live, PrefKeys.EMAIL_EVERYWHERE to suggest,
         PrefKeys.THEME_INDEX to theme, PrefKeys.CUSTOM_BG to theme, PrefKeys.CUSTOM_KEY to theme,
         PrefKeys.CUSTOM_TEXT to theme, PrefKeys.CUSTOM_ACCENT to theme,
-        PrefKeys.USE_BG_IMAGE to visual, PrefKeys.BG_DIM to visual, PrefKeys.KEY_ALPHA to visual,
+        PrefKeys.USE_BG_IMAGE to visual, PrefKeys.BG_DIM to visual, PrefKeys.KEY_ALPHA to visual, PrefKeys.BG_OPACITY to visual,
         PrefKeys.BG_REV to visual,
         PrefKeys.LETTER_LAYOUT to visual, PrefKeys.INCOGNITO to visual, PrefKeys.CLIP_RETENTION to live,
         PrefKeys.ARROW_KEYS to visual, PrefKeys.EXTENDED_LAYOUT to visual, PrefKeys.EMOJI_KEY to visual, PrefKeys.LANG_PLACE to visual, PrefKeys.EMOJI_PLACE to visual,

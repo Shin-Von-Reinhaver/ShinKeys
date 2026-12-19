@@ -863,6 +863,8 @@ class SettingsActivity : Activity() {
         appBar("Tema")
         themePicker()
         seekRow("Kepekatan tombol", 10, 100, "%", { prefs.keyAlpha }, { prefs.keyAlpha = it })
+        seekRow("Kepekatan latar", 30, 100, "%", { prefs.bgOpacity }, { prefs.bgOpacity = it })
+        text("Kepekatan latar di bawah 100% membuat latar keyboard tembus pandang. Seberapa jelas isi aplikasi di belakangnya terlihat bergantung pada aplikasi dan perangkat; batas bawah 30% menjaga tulisan tetap terbaca. Geser ke 100% untuk mengembalikan.")
         linkRow("Warna kustom", "Atur warna latar, tombol, teks, dan aksen sendiri") { open("colors") }
         linkRow("Foto latar", "Pakai fotomu sebagai latar keyboard") { open("background") }
     }
